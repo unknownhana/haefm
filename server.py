@@ -448,6 +448,11 @@ class AuraHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         pass  # Keep console clean
 
+    def end_headers(self):
+        if self.path == "/" or self.path.endswith(".html"):
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+        super().end_headers()
+
     def send_json(self, data, status: int = 200):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
