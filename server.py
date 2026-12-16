@@ -126,7 +126,7 @@ def matches_query_strict(query: str, title: str, artist: str) -> bool:
     return bool(re.search(rf"\b{re.escape(nq)}\b", haystack))
 
 
-def search_audius(query: str, limit: int = 12) -> list:
+def search_audius(query: str, limit: int = 12, strict: bool = True) -> list:
     encoded = urllib.parse.quote_plus(query)
     url = (
         f"https://discoveryprovider.audius.co/v1/tracks/search"
@@ -141,7 +141,7 @@ def search_audius(query: str, limit: int = 12) -> list:
             continue
         title = item.get("title") or "Untitled"
         artist = (item.get("user") or {}).get("name") or "Audius Artist"
-        if not matches_query_strict(query, title, artist):
+        if strict and not matches_query_strict(query, title, artist):
             continue
         artwork = item.get("artwork") or {}
         cover = (
@@ -347,9 +347,9 @@ def fetch_trending_50(region: str, category: str) -> list:
             if category == "trending":
                 tracks = get_audius_trending(limit=50)
             elif category == "new":
-                tracks = search_audius("pop indie electronic", limit=40)
+                tracks = search_audius("electronic", limit=40, strict=False)
             elif category == "chill":
-                tracks = search_audius("lofi chill ambient acoustic", limit=40)
+                tracks = search_audius("lofi", limit=40, strict=False)
         except Exception:
             tracks = []
         tracks = tracks[:50]
