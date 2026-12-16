@@ -342,16 +342,47 @@ def fetch_trending_50(region: str, category: str) -> list:
     if cached and (now - cached[0]) < CACHE_TTL_SECONDS:
         return cached[1]
 
-    if region == "audio":
-        try:
-            if category == "trending":
-                tracks = get_audius_trending(limit=50)
-            elif category == "new":
-                tracks = search_audius("electronic", limit=40, strict=False)
-            elif category == "chill":
-                tracks = search_audius("lofi", limit=40, strict=False)
-        except Exception:
-            tracks = []
+    if region in ("audio_vn", "audio_intl", "audio"):
+        queries_map = {
+            ("audio_vn", "trending"): ["vpop", "vietnam", "son tung", "nhac tre", "vinahouse"],
+            ("audio_vn", "new"): ["vietnam remix", "vpop", "rap viet", "nhac viet"],
+            ("audio_vn", "chill"): ["lofi viet", "vietnam chill", "acoustic viet", "ballad viet"],
+            ("audio_intl", "trending"): ["pop", "hits", "dance", "r&b"],
+            ("audio_intl", "new"): ["indie pop", "electronic", "synthwave", "house"],
+            ("audio_intl", "chill"): ["lofi", "chillhop", "ambient", "acoustic"],
+        }
+        key = ("audio_intl" if region == "audio" else region, category)
+        q_list = queries_map.get(key, ["lofi", "chill", "pop"])
+
+        tracks = []
+        seen_ids = set()
+
+        if key == ("audio_intl", "trending"):
+            try:
+                for t in get_audius_trending(limit=25):
+                    if t["id"] not in seen_ids:
+                        seen_ids.add(t["id"])
+                        tracks.append(t)
+            except Exception:
+                pass
+
+        def run_au(q):
+            try:
+                return search_audius(q, limit=18, strict=False)
+            except Exception:
+                return []
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for batch in pool.map(run_au, q_list):
+                for t in batch:
+                    if t["id"] not in seen_ids:
+                        seen_ids.add(t["id"])
+                        tracks.append(t)
+                    if len(tracks) >= 50:
+                        break
+                if len(tracks) >= 50:
+                    break
+
         tracks = tracks[:50]
         TRENDING_CACHE[cache_key] = (now, tracks)
         return tracks

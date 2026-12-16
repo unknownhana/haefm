@@ -419,7 +419,6 @@
     const offscreenBtn = document.getElementById("btn-offscreen-toggle");
     const syncOffScreenUI = () => {
       offscreenBtn?.classList.toggle("active", offScreenOnly);
-      document.getElementById("home-region-switch")?.classList.toggle("hidden", offScreenOnly);
     };
     syncOffScreenUI();
     offscreenBtn?.addEventListener("click", () => {
@@ -557,7 +556,7 @@
     homeCategory = category;
     const listEl = document.getElementById("home-tracks-list");
     listEl.innerHTML = `<div class="status-banner">${escHtml(t("loading"))}</div>`;
-    const effectiveRegion = offScreenOnly ? "audio" : region;
+    const effectiveRegion = offScreenOnly ? (region === "vn" ? "audio_vn" : "audio_intl") : region;
     try {
       const res = await fetch(
         `/api/trending?region=${encodeURIComponent(effectiveRegion)}&category=${encodeURIComponent(category)}`
@@ -1110,7 +1109,6 @@
     const offscreenBtn = document.getElementById("btn-offscreen-toggle");
     const syncOffScreenUI = () => {
       offscreenBtn?.classList.toggle("active", offScreenOnly);
-      document.getElementById("home-region-switch")?.classList.toggle("hidden", offScreenOnly);
     };
     syncOffScreenUI();
     offscreenBtn?.addEventListener("click", () => {
