@@ -31,6 +31,11 @@
   let activePlaylistId = null;
   let searchSource = "all";
   let lastSearchQuery = "";
+  let offScreenOnly = localStorage.getItem("haefm_offscreen_v1") === "1";
+
+  function isOffScreenTrack(track) {
+    return Boolean(track && (track.source === "audius" || track.source === "local"));
+  }
 
   let syncedLyrics = []; // [{ time: sec, text: str }]
   let plainLyrics = "";
@@ -406,10 +411,34 @@
 
     const badge = document.getElementById("player-source-badge");
     badge.classList.remove("hidden");
+    badge.classList.toggle("offscreen-badge", isOffScreenTrack(track));
     badge.textContent =
-      track.source === "youtube" ? "YouTube" : track.source === "audius" ? "Audius • FFT" : "Local • FFT";
+      track.source === "youtube" ? "YouTube" : track.source === "audius" ? "🌙 Off-Screen" : "🌙 Local";
 
-    // Zen mode metadata
+    // Global Off-Screen Mode Toggle (filters Home, Search, Liked & Playlists to background-playable MP3 only)
+    const offscreenBtn = document.getElementById("btn-offscreen-toggle");
+    const syncOffScreenUI = () => {
+      offscreenBtn?.classList.toggle("active", offScreenOnly);
+      document.getElementById("home-region-switch")?.classList.toggle("hidden", offScreenOnly);
+    };
+    syncOffScreenUI();
+    offscreenBtn?.addEventListener("click", () => {
+      offScreenOnly = !offScreenOnly;
+      localStorage.setItem("haefm_offscreen_v1", offScreenOnly ? "1" : "0");
+      syncOffScreenUI();
+      loadHomeVibe(homeRegion, homeCategory);
+      updateLikedUI();
+      if (lastSearchQuery && document.getElementById("view-search").classList.contains("active")) {
+        performSearch(lastSearchQuery);
+      }
+      window.showToast?.(
+        offScreenOnly
+          ? "🌙 Off-Screen Mode ON — Showing background-playable MP3 tracks only"
+          : "Off-Screen Mode OFF — Showing all sources"
+      );
+    });
+
+    // Zen / Flow mode metadata
     document.getElementById("zen-cover").src = cover;
     document.getElementById("zen-title").textContent = track.title;
     document.getElementById("zen-artist").textContent = track.artist;
@@ -527,18 +556,20 @@
     homeRegion = region;
     homeCategory = category;
     const listEl = document.getElementById("home-tracks-list");
-    listEl.innerHTML = `<div class="status-banner">Đang tải...</div>`;
+    listEl.innerHTML = `<div class="status-banner">${escHtml(t("loading"))}</div>`;
+    const effectiveRegion = offScreenOnly ? "audio" : region;
     try {
       const res = await fetch(
-        `/api/trending?region=${encodeURIComponent(region)}&category=${encodeURIComponent(category)}`
+        `/api/trending?region=${encodeURIComponent(effectiveRegion)}&category=${encodeURIComponent(category)}`
       );
       const data = await res.json();
       homeTracks = data.tracks || [];
       renderHomeList();
-      // Quietly pre-resolve top chart songs in background so mobile 1-tap playback is instant!
-      preResolveTopTracks(homeTracks, 10);
+      if (!offScreenOnly) {
+        preResolveTopTracks(homeTracks, 10);
+      }
     } catch {
-      listEl.innerHTML = `<div class="status-banner">Không thể kết nối máy chủ tìm kiếm.</div>`;
+      listEl.innerHTML = `<div class="status-banner">Could not connect to music server.</div>`;
     }
   }
 
@@ -583,23 +614,28 @@
     statusEl.classList.remove("hidden");
     document.getElementById("search-results-list").innerHTML = "";
 
+    const effectiveSource = offScreenOnly ? "audius" : searchSource;
     try {
       const [trackRes, albumRes] = await Promise.all([
-        fetch(`/api/search?q=${encodeURIComponent(q)}&source=${encodeURIComponent(searchSource)}`),
-        fetch(`/api/albums?q=${encodeURIComponent(q)}`),
+        fetch(`/api/search?q=${encodeURIComponent(q)}&source=${encodeURIComponent(effectiveSource)}`),
+        offScreenOnly ? Promise.resolve(null) : fetch(`/api/albums?q=${encodeURIComponent(q)}`),
       ]);
       const trackData = await trackRes.json();
-      const albumData = await albumRes.json();
+      const albumData = albumRes ? await albumRes.json() : { albums: [] };
       const rawTracks = trackData.tracks || [];
-      // Prioritize tracks that strictly match the searched artist/song
       const strictTracks = rawTracks.filter((tr) => matchesArtistStrict(q, tr));
       searchResults = strictTracks.length >= 3 ? strictTracks : rawTracks;
-      const officialAlbums = albumData.albums || [];
+      if (offScreenOnly) {
+        searchResults = searchResults.filter(isOffScreenTrack);
+      }
+      const officialAlbums = offScreenOnly ? [] : (albumData.albums || []);
 
       renderSearchAlbums(q, officialAlbums, strictTracks.length ? strictTracks : searchResults);
 
       if (!searchResults.length) {
-        statusEl.textContent = t("no_results");
+        statusEl.textContent = offScreenOnly
+          ? "No Off-Screen MP3 tracks found for this query. Try another keyword or turn off Off-Screen mode."
+          : t("no_results");
       } else {
         statusEl.classList.add("hidden");
         renderTrackList("search-results-list", searchResults);
@@ -706,14 +742,14 @@
           <div class="track-row-title">${escHtml(t.title)}</div>
           <div class="track-row-sub">
             <span>${escHtml(t.artist)}</span>
-            <span class="source-badge">${
+            <span class="source-badge ${isOffScreenTrack(t) ? "offscreen-badge" : ""}">${
               t.source === "youtube"
                 ? "YouTube"
                 : t.source === "audius"
-                ? "Audius • FFT"
+                ? "🌙 Off-Screen"
                 : t.source === "itunes_pending"
                 ? "Top Chart"
-                : "Local • FFT"
+                : "🌙 Local"
             }</span>
           </div>
         </div>
@@ -810,10 +846,13 @@
   }
 
   function updateLikedUI() {
-    document.getElementById("liked-count-badge").textContent = String(likedTracks.length);
-    document.getElementById("liked-subtitle").textContent = `${likedTracks.length} bài hát đã lưu`;
-    renderTrackList("liked-tracks-list", likedTracks, {
-      emptyText: "Nhấn biểu tượng trái tim ở bất kỳ bài hát nào để lưu vào đây.",
+    const visibleLiked = offScreenOnly ? likedTracks.filter(isOffScreenTrack) : likedTracks;
+    document.getElementById("liked-count-badge").textContent = String(visibleLiked.length);
+    document.getElementById("liked-subtitle").textContent = `${visibleLiked.length} bài hát đã lưu`;
+    renderTrackList("liked-tracks-list", visibleLiked, {
+      emptyText: offScreenOnly
+        ? "No Off-Screen tracks in Liked Songs yet."
+        : "Nhấn biểu tượng trái tim ở bất kỳ bài hát nào để lưu vào đây.",
     });
   }
 
@@ -1067,7 +1106,30 @@
       renderQueue();
     };
 
-    // Zen mode
+    // Global Off-Screen Mode Toggle (filters Home, Search, Liked & Playlists to background-playable MP3 only)
+    const offscreenBtn = document.getElementById("btn-offscreen-toggle");
+    const syncOffScreenUI = () => {
+      offscreenBtn?.classList.toggle("active", offScreenOnly);
+      document.getElementById("home-region-switch")?.classList.toggle("hidden", offScreenOnly);
+    };
+    syncOffScreenUI();
+    offscreenBtn?.addEventListener("click", () => {
+      offScreenOnly = !offScreenOnly;
+      localStorage.setItem("haefm_offscreen_v1", offScreenOnly ? "1" : "0");
+      syncOffScreenUI();
+      loadHomeVibe(homeRegion, homeCategory);
+      updateLikedUI();
+      if (lastSearchQuery && document.getElementById("view-search").classList.contains("active")) {
+        performSearch(lastSearchQuery);
+      }
+      window.showToast?.(
+        offScreenOnly
+          ? "🌙 Off-Screen Mode ON — Showing background-playable MP3 tracks only"
+          : "Off-Screen Mode OFF — Showing all sources"
+      );
+    });
+
+    // Zen / Flow mode
     const toggleZen = (enable) => {
       document.body.classList.toggle("zen-active", enable);
       document.getElementById("zen-overlay").classList.toggle("hidden", !enable);
