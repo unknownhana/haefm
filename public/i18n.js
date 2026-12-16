@@ -248,7 +248,10 @@ window.AuraI18n = (() => {
       btn.classList.toggle("active", btn.dataset.langBtn === lang);
     });
 
-    if (notify) window.showToast?.(t("toast_lang_changed"));
+    if (notify) {
+      window.showToast?.(t("toast_lang_changed"));
+      window.AuraAuth?.scheduleAutoSync?.();
+    }
   }
 
   function getLang() {

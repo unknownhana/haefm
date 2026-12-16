@@ -214,6 +214,7 @@ window.AuraStudio = (() => {
       const copy = { ...state };
       if (copy.bgUrl && copy.bgUrl.startsWith("blob:")) copy.bgUrl = "__idb_local__";
       localStorage.setItem(STORAGE_KEY, JSON.stringify(copy));
+      window.AuraAuth?.scheduleAutoSync?.();
     } catch (_) {}
   }
 

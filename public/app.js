@@ -48,8 +48,27 @@
   function saveJSON(key, val) {
     try {
       localStorage.setItem(key, JSON.stringify(val));
+      if (key === LIKED_KEY || key === PLAYLISTS_KEY) {
+        window.AuraAuth?.scheduleAutoSync?.();
+      }
     } catch (_) {}
   }
+
+  window.AuraAppSync = {
+    applyCloudLibrary({ playlists: cloudPlaylists, liked: cloudLiked }) {
+      if (Array.isArray(cloudLiked)) {
+        likedTracks = cloudLiked;
+        localStorage.setItem(LIKED_KEY, JSON.stringify(likedTracks));
+        updateLikedUI();
+        updateLikeButtonState();
+      }
+      if (Array.isArray(cloudPlaylists) && cloudPlaylists.length) {
+        playlists = cloudPlaylists;
+        localStorage.setItem(PLAYLISTS_KEY, JSON.stringify(playlists));
+        renderSidebarPlaylists();
+      }
+    },
+  };
 
   // Toast helper
   let toastTimer = null;

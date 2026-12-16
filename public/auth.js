@@ -1,4 +1,4 @@
-// haeFM Auth: Dedicated Sign In & Create Account screens (Supabase Cloud + Local Account fallback)
+// haeFM Auth & Automatic Cross-Device Cloud Sync (Supabase Auth user_metadata + Local fallback)
 window.AuraAuth = (() => {
   const CFG_KEY = "haefm_supabase_cfg_v1";
   const LOCAL_USERS_KEY = "haefm_local_users_v1";
@@ -6,7 +6,9 @@ window.AuraAuth = (() => {
 
   let client = null;
   let currentUser = null;
-  let authScreen = "signin"; // signin | signup
+  let authScreen = "signin";
+  let syncTimer = null;
+  let isApplyingCloud = false;
 
   const SQL_SCHEMA = `create table if not exists public.haefm_user_data (
   user_id uuid primary key references auth.users(id) on delete cascade,
@@ -50,7 +52,7 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
 
     if (currentUser) {
       if (heading) heading.textContent = "haeFM Profile";
-      if (sub) sub.textContent = client ? "Synced with Supabase Cloud" : "Local haeFM Account";
+      if (sub) sub.textContent = client ? "Auto-Synced with Supabase Cloud ✓" : "Local haeFM Account";
       signInView?.classList.add("hidden");
       signUpView?.classList.add("hidden");
       signedInBox?.classList.remove("hidden");
@@ -60,18 +62,19 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
     signedInBox?.classList.add("hidden");
     if (mode === "signup") {
       if (heading) heading.textContent = "Create Account";
-      if (sub) sub.textContent = "Join haeFM and customize your personal music space";
+      if (sub) sub.textContent = "Join haeFM and sync your personal space everywhere";
       signInView?.classList.add("hidden");
       signUpView?.classList.remove("hidden");
     } else {
       if (heading) heading.textContent = "Welcome back";
-      if (sub) sub.textContent = "Sign in to your haeFM personal space";
+      if (sub) sub.textContent = "Sign in to sync your haeFM personal space";
       signUpView?.classList.add("hidden");
       signInView?.classList.remove("hidden");
     }
   }
 
-  function setUser(user) {
+  function setUser(user, shouldPull = true) {
+    const prevId = currentUser?.id;
     currentUser = user;
     const btn = document.getElementById("btn-auth-topbar");
     const nameEl = document.getElementById("auth-user-name");
@@ -87,7 +90,9 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
       if (nameEl) nameEl.textContent = displayName;
       if (emailEl) emailEl.textContent = user.email || "";
       if (avatarEl) avatarEl.textContent = displayName.charAt(0).toUpperCase();
-      if (client) pullCloudData();
+      if (client && shouldPull && prevId !== user.id) {
+        pullCloudData(user);
+      }
     } else {
       if (btn) {
         const label = window.AuraI18n ? window.AuraI18n.t("sign_in") : "Sign In";
@@ -100,7 +105,6 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
 
   async function initClient() {
     let cfg = loadCfg();
-    // Auto-load global Supabase config from server environment (for all visitors across all browsers/devices)
     if (!cfg.url || !cfg.anonKey) {
       try {
         const res = await fetch("/api/config");
@@ -114,12 +118,12 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
     if (cfg.url && cfg.anonKey && window.supabase?.createClient) {
       try {
         client = window.supabase.createClient(cfg.url, cfg.anonKey);
-        if (statusEl) statusEl.textContent = "Connected to Supabase Cloud ✓";
-        client.auth.getSession().then(({ data }) => {
-          setUser(data?.session?.user || null);
-        });
-        client.auth.onAuthStateChange((_event, session) => {
-          setUser(session?.user || null);
+        if (statusEl) statusEl.textContent = "Connected to Supabase Cloud ✓ (Auto-sync active)";
+        const { data } = await client.auth.getUser();
+        setUser(data?.user || null, true);
+        client.auth.onAuthStateChange((event, session) => {
+          const pull = event === "SIGNED_IN" || event === "INITIAL_SESSION";
+          setUser(session?.user || null, pull);
         });
         return true;
       } catch (e) {
@@ -128,55 +132,125 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
     }
     client = null;
     if (statusEl) {
-      statusEl.textContent = "Local account mode active. Connect Supabase to enable Google/Facebook & cloud sync.";
+      statusEl.textContent = "Local account mode active. Connect Supabase to sync across devices.";
     }
     try {
       const savedLocal = JSON.parse(localStorage.getItem(LOCAL_SESSION_KEY) || "null");
-      if (savedLocal) setUser(savedLocal);
+      if (savedLocal) setUser(savedLocal, false);
     } catch (_) {}
     return false;
   }
 
-  async function pullCloudData() {
-    if (!client || !currentUser) return;
+  function applySyncedPayload(payload) {
+    if (!payload) return;
+    isApplyingCloud = true;
     try {
+      if (payload.lang && window.AuraI18n) {
+        window.AuraI18n.applyLanguage(payload.lang, false);
+      }
+      if (payload.theme && Object.keys(payload.theme).length && window.AuraStudio) {
+        window.AuraStudio.applyTheme(payload.theme);
+      }
+      if (Array.isArray(payload.playlists) || Array.isArray(payload.liked)) {
+        window.AuraAppSync?.applyCloudLibrary?.({
+          playlists: payload.playlists,
+          liked: payload.liked,
+        });
+      }
+    } finally {
+      setTimeout(() => { isApplyingCloud = false; }, 300);
+    }
+  }
+
+  async function pullCloudData(userObj = currentUser) {
+    if (!client || !userObj) return;
+    try {
+      // Refresh fresh user metadata from Supabase server (works with ZERO SQL table setup!)
+      const { data: fresh } = await client.auth.getUser();
+      const meta = fresh?.user?.user_metadata || userObj.user_metadata || {};
+
+      if (meta.haefm_sync) {
+        applySyncedPayload(meta.haefm_sync);
+        return;
+      }
+
+      // Fallback: check custom table if user created it
       const { data } = await client
         .from("haefm_user_data")
         .select("*")
-        .eq("user_id", currentUser.id)
+        .eq("user_id", userObj.id)
         .maybeSingle();
-      if (data?.theme && Object.keys(data.theme).length) {
-        window.AuraStudio?.applyTheme(data.theme);
-      }
-      if (Array.isArray(data?.playlists)) {
-        localStorage.setItem("aurastream_playlists_v1", JSON.stringify(data.playlists));
-      }
-      if (Array.isArray(data?.liked)) {
-        localStorage.setItem("aurastream_liked_v1", JSON.stringify(data.liked));
+      if (data) {
+        applySyncedPayload({
+          theme: data.theme,
+          playlists: data.playlists,
+          liked: data.liked,
+        });
       }
     } catch (_) {}
   }
 
-  async function pushCloudData() {
-    if (!client || !currentUser) {
-      window.showToast?.("Saved locally! Connect Supabase in Settings to sync across devices.");
+  async function pushCloudData(showNotification = false) {
+    if (!client || !currentUser || isApplyingCloud) {
+      if (showNotification) {
+        window.showToast?.(client ? "Sign in to sync to cloud." : "Connect Supabase to sync across devices.");
+      }
       return;
     }
     try {
       const theme = JSON.parse(localStorage.getItem("haefm_theme_v2") || "{}");
+      if (theme.bgUrl === "__idb_local__" || (theme.bgUrl && theme.bgUrl.startsWith("blob:"))) {
+        theme.bgUrl = "";
+        theme.bgMode = "mesh";
+      }
       const playlists = JSON.parse(localStorage.getItem("aurastream_playlists_v1") || "[]");
       const liked = JSON.parse(localStorage.getItem("aurastream_liked_v1") || "[]");
-      await client.from("haefm_user_data").upsert({
-        user_id: currentUser.id,
-        theme,
-        playlists,
-        liked,
-        updated_at: new Date().toISOString(),
+      const lang = localStorage.getItem("haefm_lang_v1") || "en";
+
+      // Compact payload so user_metadata stays fast and lightweight
+      const compactTrack = (t) => ({
+        id: t.id,
+        videoId: t.videoId,
+        trackId: t.trackId,
+        source: t.source,
+        title: t.title,
+        artist: t.artist,
+        duration: t.duration,
+        durationText: t.durationText,
+        cover: t.cover,
+        streamUrl: t.source === "local" ? undefined : t.streamUrl,
       });
-      window.showToast?.("Synced theme & playlists to Supabase Cloud ✓");
-    } catch {
-      window.showToast?.("Cloud sync skipped (check Supabase SQL table).");
+
+      const syncPayload = {
+        theme,
+        lang,
+        liked: liked.filter((t) => t.source !== "local").slice(0, 60).map(compactTrack),
+        playlists: playlists.slice(0, 15).map((p) => ({
+          id: p.id,
+          name: p.name,
+          tracks: (p.tracks || []).filter((t) => t.source !== "local").slice(0, 40).map(compactTrack),
+        })),
+        updatedAt: Date.now(),
+      };
+
+      const { error } = await client.auth.updateUser({
+        data: { haefm_sync: syncPayload },
+      });
+
+      if (error) {
+        if (showNotification) window.showToast?.(`Sync error: ${error.message}`);
+      } else if (showNotification) {
+        window.showToast?.("Synced theme, playlists & liked songs to cloud ✓");
+      }
+    } catch (_) {
+      if (showNotification) window.showToast?.("Sync failed. Please try again.");
     }
+  }
+
+  function scheduleAutoSync() {
+    if (!client || !currentUser || isApplyingCloud) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => pushCloudData(false), 800);
   }
 
   async function handleOAuth(provider) {
@@ -203,11 +277,9 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
     document.getElementById("btn-auth-close")?.addEventListener("click", closeModal);
     document.getElementById("btn-open-auth-from-settings")?.addEventListener("click", () => openModal("signin"));
 
-    // Switch between Sign In & Create Account pages
     document.getElementById("btn-go-signup")?.addEventListener("click", () => setAuthScreen("signup"));
     document.getElementById("btn-go-signin")?.addEventListener("click", () => setAuthScreen("signin"));
 
-    // OAuth Google & Facebook
     ["btn-oauth-google", "btn-oauth-google-2"].forEach((id) => {
       document.getElementById(id)?.addEventListener("click", () => handleOAuth("google"));
     });
@@ -215,7 +287,6 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
       document.getElementById(id)?.addEventListener("click", () => handleOAuth("facebook"));
     });
 
-    // Sign In submit
     document.getElementById("btn-email-signin")?.addEventListener("click", async () => {
       const email = document.getElementById("signin-email-input").value.trim().toLowerCase();
       const pass = document.getElementById("signin-password-input").value;
@@ -224,15 +295,15 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
         return;
       }
       if (client) {
-        const { error } = await client.auth.signInWithPassword({ email, password: pass });
+        const { data, error } = await client.auth.signInWithPassword({ email, password: pass });
         if (error) window.showToast?.(error.message);
         else {
-          window.showToast?.("Welcome back to haeFM!");
+          setUser(data.user, true);
+          window.showToast?.("Signed in & synced your personal space ✓");
           closeModal();
         }
         return;
       }
-      // Local account fallback
       const users = getLocalUsers();
       const rec = users[email];
       const hash = await sha256(`${email}:${pass}`);
@@ -242,12 +313,11 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
       }
       const userObj = { id: rec.id, email, name: rec.name };
       localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(userObj));
-      setUser(userObj);
+      setUser(userObj, false);
       window.showToast?.(`Welcome back, ${rec.name}!`);
       closeModal();
     });
 
-    // Create Account submit
     document.getElementById("btn-email-signup")?.addEventListener("click", async () => {
       const name = document.getElementById("signup-name-input").value.trim();
       const email = document.getElementById("signup-email-input").value.trim().toLowerCase();
@@ -268,20 +338,24 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
       }
 
       if (client) {
-        const { error } = await client.auth.signUp({
+        const { data, error } = await client.auth.signUp({
           email,
           password: pass,
           options: { data: { full_name: name } },
         });
         if (error) window.showToast?.(error.message);
-        else {
+        else if (data?.session) {
+          setUser(data.user, false);
+          pushCloudData(false);
+          window.showToast?.(`Welcome to haeFM, ${name} 🌸`);
+          closeModal();
+        } else {
           window.showToast?.("Account created! Check your email to confirm.");
           setAuthScreen("signin");
         }
         return;
       }
 
-      // Local account fallback
       const users = getLocalUsers();
       if (users[email]) {
         window.showToast?.("This email is already registered. Try signing in!");
@@ -294,7 +368,7 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
       saveLocalUsers(users);
       const userObj = { id, name, email };
       localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(userObj));
-      setUser(userObj);
+      setUser(userObj, false);
       window.showToast?.(`Account created! Welcome, ${name} 🌸`);
       closeModal();
     });
@@ -302,23 +376,22 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
     document.getElementById("btn-auth-signout")?.addEventListener("click", async () => {
       if (client) await client.auth.signOut();
       localStorage.removeItem(LOCAL_SESSION_KEY);
-      setUser(null);
+      setUser(null, false);
       window.showToast?.("Signed out.");
       closeModal();
     });
 
-    document.getElementById("btn-auth-sync-now")?.addEventListener("click", () => pushCloudData());
+    document.getElementById("btn-auth-sync-now")?.addEventListener("click", () => pushCloudData(true));
 
-    // Supabase Config Save in Settings
     const cfg = loadCfg();
     const urlEl = document.getElementById("supabase-url-input");
     const keyEl = document.getElementById("supabase-key-input");
     if (urlEl && cfg.url) urlEl.value = cfg.url;
     if (keyEl && cfg.anonKey) keyEl.value = cfg.anonKey;
 
-    document.getElementById("btn-save-supabase")?.addEventListener("click", () => {
+    document.getElementById("btn-save-supabase")?.addEventListener("click", async () => {
       saveCfg(urlEl?.value || "", keyEl?.value || "");
-      const ok = initClient();
+      const ok = await initClient();
       window.showToast?.(ok ? "Supabase connected ✓" : "Invalid Supabase URL or Key.");
     });
 
@@ -331,5 +404,5 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
     initClient();
   }
 
-  return { bindUI, pushCloudData };
+  return { bindUI, pushCloudData, scheduleAutoSync };
 })();
