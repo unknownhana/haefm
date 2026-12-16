@@ -846,6 +846,12 @@
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.view === viewName);
     });
+    document.querySelectorAll(".mobile-nav-btn[data-mobile-view]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.mobileView === viewName);
+    });
+    if (window.innerWidth <= 940) {
+      document.getElementById("app-shell").classList.add("right-closed");
+    }
     if (viewName !== "playlist") {
       activePlaylistId = null;
       renderSidebarPlaylists();
@@ -864,6 +870,26 @@
 
   // ================= WIRE ALL EVENTS =================
   function bindEvents() {
+    // Mobile bottom navigation
+    document.querySelectorAll(".mobile-nav-btn[data-mobile-view]").forEach((btn) => {
+      btn.onclick = () => {
+        switchView(btn.dataset.mobileView);
+        if (btn.dataset.mobileView === "search") {
+          document.getElementById("global-search-input")?.focus();
+        }
+      };
+    });
+    document.getElementById("btn-mobile-studio")?.addEventListener("click", () => {
+      const shell = document.getElementById("app-shell");
+      if (shell.classList.contains("right-closed")) openRightPanel("studio");
+      else shell.classList.add("right-closed");
+    });
+
+    // Auto-close right Studio panel by default on mobile/tablet screens
+    if (window.innerWidth <= 940) {
+      document.getElementById("app-shell").classList.add("right-closed");
+    }
+
     // Sidebar nav
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.onclick = () => switchView(btn.dataset.view);

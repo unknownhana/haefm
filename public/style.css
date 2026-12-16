@@ -24,6 +24,7 @@
 html, body {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: #07090f;
   color: var(--text-main);
@@ -1991,6 +1992,11 @@ input[type="range"]::-webkit-slider-thumb {
   }
 }
 
+/* MOBILE BOTTOM NAV (hidden on desktop) */
+#mobile-nav {
+  display: none;
+}
+
 @media (max-width: 940px) {
   #app-shell {
     grid-template-columns: 200px minmax(0, 1fr);
@@ -2001,6 +2007,248 @@ input[type="range"]::-webkit-slider-thumb {
     right: 12px;
     bottom: 116px;
     width: 310px;
-    z-index: 25;
+    z-index: 35;
+  }
+}
+
+@media (max-width: 768px) {
+  #app-shell,
+  #app-shell.right-closed {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  #sidebar {
+    display: none;
+  }
+
+  #main-content {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+  }
+
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .search-box-wrap {
+    max-width: none;
+    width: 100%;
+  }
+
+  #global-search-input {
+    padding: 9px 34px 9px 38px;
+    font-size: 13px;
+  }
+
+  .topbar-actions {
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .topbar-actions .pill-btn {
+    flex: 1;
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+
+  .view-container {
+    padding: 12px;
+  }
+
+  .home-minimal-header {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .region-btn {
+    padding: 6px 14px;
+    font-size: 13px;
+  }
+
+  .vibe-chip {
+    padding: 6px 11px;
+    font-size: 12px;
+  }
+
+  .track-row {
+    gap: 8px;
+    padding: 7px 8px;
+  }
+
+  .home-ranked-list .track-row {
+    grid-template-columns: 22px 42px minmax(0, 1fr) auto;
+  }
+
+  .track-row img {
+    width: 42px;
+    height: 42px;
+  }
+
+  .track-row-dur {
+    display: none;
+  }
+
+  .album-hero {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .album-hero-cover {
+    width: 88px;
+    height: 88px;
+  }
+
+  .live-wp-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  /* Mobile Right Panel Full Sheet */
+  #right-panel {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    top: 8px;
+    bottom: calc(146px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    z-index: 35;
+  }
+
+  /* Compact Spotify-style Mobile Player Bar */
+  #player-bar {
+    flex-shrink: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    gap: 6px 10px;
+    padding: 9px 12px;
+  }
+
+  .player-left {
+    grid-column: 1;
+    grid-row: 1;
+    gap: 9px;
+  }
+
+  .cover-wrap {
+    width: 42px;
+    height: 42px;
+  }
+
+  #player-title {
+    font-size: 13px;
+  }
+
+  #player-artist {
+    font-size: 11px;
+  }
+
+  #btn-add-to-playlist,
+  #btn-shuffle,
+  #btn-repeat,
+  .player-right {
+    display: none;
+  }
+
+  .player-center {
+    grid-column: 2;
+    grid-row: 1;
+    gap: 0;
+  }
+
+  .player-controls {
+    gap: 4px;
+  }
+
+  .play-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .progress-row {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    position: relative;
+    width: 100%;
+    max-width: none;
+    font-size: 10px;
+    gap: 6px;
+  }
+
+  /* Keep progress bar spanning full width on mobile */
+  #player-bar .player-center {
+    display: contents;
+  }
+
+  #player-bar .player-controls {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  #player-bar .progress-row {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  /* Mobile Bottom Navigation Bar */
+  #mobile-nav {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    flex-shrink: 0;
+    padding: 6px 4px;
+    border-radius: calc(var(--radius) * 0.85);
+  }
+
+  .mobile-nav-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 4px 2px;
+    cursor: pointer;
+  }
+
+  .mobile-nav-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .mobile-nav-btn.active {
+    color: var(--accent);
+  }
+
+  body.zen-active #mobile-nav {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .zen-art-wrap {
+    width: 180px;
+    height: 180px;
+  }
+
+  .zen-center h2 {
+    font-size: 22px;
+  }
+
+  .zen-lyric-line {
+    font-size: 17px;
   }
 }
