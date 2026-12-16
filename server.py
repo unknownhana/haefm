@@ -12,6 +12,7 @@ from pathlib import Path
 
 TRENDING_CACHE = {}
 WALLPAPER_CACHE = {}
+RADIO_CACHE = {}
 CACHE_TTL_SECONDS = 600
 
 PORT = int(os.environ.get("PORT", "8765"))
@@ -455,6 +456,83 @@ def search_live_wallpapers(query: str, limit: int = 16) -> list:
     return items
 
 
+def fetch_radio_stations(tag: str = "vn", query: str = "", limit: int = 30) -> list:
+    cache_key = (tag.lower(), query.strip().lower())
+    now = time.time()
+    cached = RADIO_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < CACHE_TTL_SECONDS:
+        return cached[1]
+
+    hosts = [
+        "https://de1.api.radio-browser.info",
+        "https://nl1.api.radio-browser.info",
+        "https://at1.api.radio-browser.info",
+    ]
+
+    if query.strip():
+        path = f"/json/stations/byname/{urllib.parse.quote(query.strip())}?hidebroken=true&order=clickcount&reverse=true&limit=50"
+    elif tag == "vn":
+        path = "/json/stations/bycountrycodeexact/VN?hidebroken=true&order=clickcount&reverse=true&limit=50"
+    else:
+        tag_map = {
+            "lofi": "lofi",
+            "chill": "chillout",
+            "anime": "anime",
+            "kpop": "kpop",
+            "jazz": "jazz",
+            "pop": "pop",
+        }
+        t_val = tag_map.get(tag, tag)
+        path = f"/json/stations/bytag/{urllib.parse.quote(t_val)}?hidebroken=true&order=clickcount&reverse=true&limit=50"
+
+    raw_list = []
+    for host in hosts:
+        try:
+            req = urllib.request.Request(
+                f"{host}{path}",
+                headers={"User-Agent": "haeFM/1.0 (https://haefm.onrender.com)"},
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                raw_list = json.loads(resp.read().decode("utf-8", errors="replace"))
+            if raw_list:
+                break
+        except Exception:
+            continue
+
+    stations = []
+    seen_urls = set()
+    for s in raw_list:
+        stream_url = (s.get("url_resolved") or s.get("url") or "").strip()
+        if not stream_url.startswith("https://") or stream_url in seen_urls:
+            continue
+        name = (s.get("name") or "").strip()
+        if not name:
+            continue
+        seen_urls.add(stream_url)
+        favicon = (s.get("favicon") or "").strip()
+        if favicon and not favicon.startswith("https://"):
+            favicon = ""
+        bitrate = int(s.get("bitrate") or 0)
+        country = (s.get("country") or "").strip()
+        meta_parts = [p for p in [country, f"{bitrate}kbps" if bitrate else ""] if p]
+        stations.append({
+            "id": f"radio_{s.get('stationuuid') or len(stations)}",
+            "source": "radio",
+            "isLive": True,
+            "title": name,
+            "artist": " • ".join(meta_parts) or "Live FM 24/7",
+            "duration": 0,
+            "durationText": "LIVE",
+            "cover": favicon,
+            "streamUrl": stream_url,
+        })
+        if len(stations) >= limit:
+            break
+
+    RADIO_CACHE[cache_key] = (now, stations)
+    return stations
+
+
 def search_lyrics(track: str, artist: str = "") -> dict:
     # Clean common YouTube suffixes like (Official MV), [Lyrics], | ...
     clean_track = re.sub(
@@ -568,6 +646,11 @@ class AuraHandler(http.server.SimpleHTTPRequestHandler):
                 "supabaseUrl": os.environ.get("SUPABASE_URL", "").strip(),
                 "supabaseAnonKey": os.environ.get("SUPABASE_ANON_KEY", "").strip(),
             })
+
+        if parsed.path == "/api/radio":
+            tag = (qs.get("tag") or ["vn"])[0].strip().lower()
+            q = (qs.get("q") or [""])[0].strip()
+            return self.send_json({"stations": fetch_radio_stations(tag=tag, query=q, limit=30)})
 
         if parsed.path == "/api/wallpapers":
             q = (qs.get("q") or ["anime"])[0].strip()

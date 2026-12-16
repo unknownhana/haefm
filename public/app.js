@@ -32,9 +32,19 @@
   let searchSource = "all";
   let lastSearchQuery = "";
   let offScreenOnly = localStorage.getItem("haefm_offscreen_v1") === "1";
+  let hlsInstance = null;
+  let radioStations = [];
+  let radioLoaded = false;
 
   function isOffScreenTrack(track) {
-    return Boolean(track && (track.source === "audius" || track.source === "local"));
+    return Boolean(track && (track.source === "audius" || track.source === "local" || track.source === "radio"));
+  }
+
+  function destroyHls() {
+    if (hlsInstance) {
+      try { hlsInstance.destroy(); } catch (_) {}
+      hlsInstance = null;
+    }
   }
 
   let syncedLyrics = []; // [{ time: sec, text: str }]
@@ -284,6 +294,7 @@
     highlightPlayingTrack();
 
     if (track.source === "youtube") {
+      destroyHls();
       audioEl.pause();
       if (!ytReady || !ytPlayer) {
         pendingYtTrack = track;
@@ -302,14 +313,32 @@
       if (ytReady && ytPlayer && typeof ytPlayer.pauseVideo === "function") {
         ytPlayer.pauseVideo();
       }
+      destroyHls();
       window.AuraVisualizer.connectAudioElement(audioEl);
       window.AuraVisualizer.resumeAudioContext();
-      audioEl.src = track.streamUrl;
       audioEl.volume = muted ? 0 : volume / 100;
-      audioEl.play().catch(() => {
-        window.showToast("Nhấn Play để bắt đầu phát nhạc.");
-      });
-      setPlayingUI(true, true);
+
+      const isHls = track.source === "radio" && /\.m3u8(\?|$)/i.test(track.streamUrl || "");
+      if (isHls && window.Hls && window.Hls.isSupported() && !audioEl.canPlayType("application/vnd.apple.mpegurl")) {
+        hlsInstance = new window.Hls();
+        hlsInstance.loadSource(track.streamUrl);
+        hlsInstance.attachMedia(audioEl);
+        hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
+          audioEl.play().catch(() => window.showToast?.("Tap Play to start Live FM."));
+        });
+        hlsInstance.on(window.Hls.Events.ERROR, (_ev, errData) => {
+          if (errData?.fatal) {
+            window.showToast?.("Station offline, try another station!");
+            destroyHls();
+          }
+        });
+      } else {
+        audioEl.src = track.streamUrl;
+        audioEl.play().catch(() => {
+          window.showToast?.("Tap Play to start audio.");
+        });
+      }
+      setPlayingUI(true, track.source !== "radio");
     }
   }
 
@@ -411,9 +440,16 @@
 
     const badge = document.getElementById("player-source-badge");
     badge.classList.remove("hidden");
-    badge.classList.toggle("offscreen-badge", isOffScreenTrack(track));
+    badge.classList.toggle("offscreen-badge", isOffScreenTrack(track) && track.source !== "radio");
+    badge.classList.toggle("live-badge", track.source === "radio");
     badge.textContent =
-      track.source === "youtube" ? "YouTube" : track.source === "audius" ? "🌙 Off-Screen" : "🌙 Local";
+      track.source === "youtube"
+        ? "YouTube"
+        : track.source === "radio"
+        ? "● LIVE FM"
+        : track.source === "audius"
+        ? "🌙 Off-Screen"
+        : "🌙 Local";
 
     // Global Off-Screen Mode Toggle (filters Home, Search, Liked & Playlists to background-playable MP3 only)
     const offscreenBtn = document.getElementById("btn-offscreen-toggle");
@@ -741,9 +777,11 @@
           <div class="track-row-title">${escHtml(t.title)}</div>
           <div class="track-row-sub">
             <span>${escHtml(t.artist)}</span>
-            <span class="source-badge ${isOffScreenTrack(t) ? "offscreen-badge" : ""}">${
+            <span class="source-badge ${t.source === "radio" ? "live-badge" : isOffScreenTrack(t) ? "offscreen-badge" : ""}">${
               t.source === "youtube"
                 ? "YouTube"
+                : t.source === "radio"
+                ? "● LIVE • Off-Screen"
                 : t.source === "audius"
                 ? "🌙 Off-Screen"
                 : t.source === "itunes_pending"
@@ -957,11 +995,35 @@
     });
   }
 
+  // ================= LIVE FM 24/7 RADIO =================
+  async function loadRadioStations(tag = "vn", query = "") {
+    radioLoaded = true;
+    const listEl = document.getElementById("radio-stations-list");
+    if (!listEl) return;
+    listEl.innerHTML = `<div class="status-banner">${escHtml(t("loading"))}</div>`;
+    try {
+      const url = query
+        ? `/api/radio?q=${encodeURIComponent(query)}`
+        : `/api/radio?tag=${encodeURIComponent(tag)}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      radioStations = data.stations || [];
+      renderTrackList("radio-stations-list", radioStations, {
+        emptyText: "No live radio stations found. Try another tag or keyword!",
+      });
+    } catch {
+      listEl.innerHTML = `<div class="status-banner">Could not load Live FM stations right now.</div>`;
+    }
+  }
+
   // ================= NAVIGATION & PANELS =================
   function switchView(viewName) {
     document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
     const target = document.getElementById(`view-${viewName}`);
     if (target) target.classList.add("active");
+    if (viewName === "radio" && !radioLoaded) {
+      loadRadioStations("vn");
+    }
 
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.view === viewName);
@@ -1008,6 +1070,22 @@
     // Auto-close right Studio panel by default on mobile/tablet screens
     if (window.innerWidth <= 940) {
       document.getElementById("app-shell").classList.add("right-closed");
+    }
+
+    // Live FM Radio chips & search
+    document.querySelectorAll("#radio-tag-chips .vibe-chip").forEach((chip) => {
+      chip.onclick = () => {
+        document.querySelectorAll("#radio-tag-chips .vibe-chip").forEach((c) => c.classList.toggle("active", c === chip));
+        loadRadioStations(chip.dataset.radioTag, "");
+      };
+    });
+    const radioInput = document.getElementById("radio-search-input");
+    const radioBtn = document.getElementById("btn-radio-search");
+    if (radioBtn && radioInput) {
+      radioBtn.onclick = () => loadRadioStations("", radioInput.value.trim());
+      radioInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") loadRadioStations("", radioInput.value.trim());
+      });
     }
 
     // Sidebar nav

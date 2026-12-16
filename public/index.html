@@ -18,7 +18,7 @@
     rel="stylesheet"
   />
   <script src="https://unpkg.com/lucide@latest"></script>
-  <link rel="stylesheet" href="/style.css?v=7" />
+  <link rel="stylesheet" href="/style.css?v=9" />
 </head>
 <body>
   <!-- ================= MULTI-LAYER CUSTOMIZABLE BACKGROUND ================= -->
@@ -63,6 +63,11 @@
         <button class="nav-item active" data-view="home">
           <i data-lucide="home"></i>
           <span data-i18n="nav_discover">Discover</span>
+        </button>
+        <button class="nav-item" data-view="radio">
+          <i data-lucide="radio"></i>
+          <span data-i18n="nav_radio">Live FM</span>
+          <span class="badge-pill live-pill">24/7</span>
         </button>
         <button class="nav-item" data-view="search">
           <i data-lucide="search"></i>
@@ -162,6 +167,34 @@
           </div>
 
           <div id="home-tracks-list" class="track-list home-ranked-list"></div>
+        </section>
+
+        <!-- LIVE FM 24/7 RADIO VIEW -->
+        <section id="view-radio" class="view">
+          <div class="section-header">
+            <div>
+              <span class="hero-eyebrow" data-i18n="radio_eyebrow">LIVE FM 24/7 • OFF-SCREEN AUDIO</span>
+              <h2 data-i18n="radio_title">haeFM Live Radio</h2>
+            </div>
+            <div class="radio-search-wrap">
+              <input id="radio-search-input" type="text" class="studio-input" placeholder="Search radio station..." />
+              <button id="btn-radio-search" class="icon-btn-sm accent-fill" title="Search radio">
+                <i data-lucide="search"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="home-sub-chips" id="radio-tag-chips" style="margin-bottom:16px">
+            <button class="vibe-chip active" data-radio-tag="vn">🇻🇳 Vietnam</button>
+            <button class="vibe-chip" data-radio-tag="lofi">🌙 Lofi 24/7</button>
+            <button class="vibe-chip" data-radio-tag="chill">☁️ Chill</button>
+            <button class="vibe-chip" data-radio-tag="anime">🌸 Anime / J-Pop</button>
+            <button class="vibe-chip" data-radio-tag="kpop">🇰🇷 K-Pop</button>
+            <button class="vibe-chip" data-radio-tag="jazz">🎹 Piano &amp; Jazz</button>
+            <button class="vibe-chip" data-radio-tag="pop">🎧 Pop Hits</button>
+          </div>
+
+          <div id="radio-stations-list" class="track-list"></div>
         </section>
 
         <!-- SEARCH VIEW -->
@@ -737,9 +770,9 @@
         <i data-lucide="home"></i>
         <span data-i18n="nav_discover">Discover</span>
       </button>
-      <button class="mobile-nav-btn" data-mobile-view="search">
-        <i data-lucide="search"></i>
-        <span data-i18n="nav_search">Search</span>
+      <button class="mobile-nav-btn" data-mobile-view="radio">
+        <i data-lucide="radio"></i>
+        <span data-i18n="nav_radio">Live FM</span>
       </button>
       <button class="mobile-nav-btn" data-mobile-view="liked">
         <i data-lucide="heart"></i>
@@ -877,14 +910,15 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden"></div>
 
-  <!-- YouTube IFrame API & Supabase JS -->
+  <!-- YouTube IFrame API, HLS.js (for Live FM .m3u8), & Supabase JS -->
   <script src="https://www.youtube.com/iframe_api"></script>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/i18n.js?v=8"></script>
-  <script src="/effects.js?v=7"></script>
-  <script src="/visualizer.js?v=7"></script>
-  <script src="/studio.js?v=7"></script>
-  <script src="/auth.js?v=7"></script>
-  <script src="/app.js?v=8"></script>
+  <script src="/i18n.js?v=9"></script>
+  <script src="/effects.js?v=9"></script>
+  <script src="/visualizer.js?v=9"></script>
+  <script src="/studio.js?v=9"></script>
+  <script src="/auth.js?v=9"></script>
+  <script src="/app.js?v=9"></script>
 </body>
 </html>

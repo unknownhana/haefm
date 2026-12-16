@@ -6,6 +6,7 @@ window.AuraI18n = (() => {
     en: {
       brand_tag: "Personal Space",
       nav_discover: "Discover",
+      nav_radio: "Live FM",
       nav_search: "Search",
       nav_local: "Local Files",
       nav_liked: "Liked Songs",
@@ -24,6 +25,8 @@ window.AuraI18n = (() => {
       cat_trending: "Trending",
       cat_new: "New Releases",
       cat_chill: "Chill",
+      radio_eyebrow: "LIVE FM 24/7 • OFF-SCREEN AUDIO",
+      radio_title: "haeFM Live Radio",
       search_results_title: "Search Results",
       search_results_for: 'Results for "{q}"',
       source_all: "All",
@@ -116,6 +119,7 @@ window.AuraI18n = (() => {
     vi: {
       brand_tag: "Personal Space",
       nav_discover: "Khám phá",
+      nav_radio: "Live FM",
       nav_search: "Tìm kiếm",
       nav_local: "Nhạc từ máy",
       nav_liked: "Bài hát yêu thích",
@@ -134,6 +138,8 @@ window.AuraI18n = (() => {
       cat_trending: "Xu hướng",
       cat_new: "Mới ra mắt",
       cat_chill: "Chill",
+      radio_eyebrow: "RADIO TRỰC TUYẾN 24/7 • NGHE TẮT MÀN HÌNH",
+      radio_title: "Đài Phát Thanh haeFM",
       search_results_title: "Kết quả tìm kiếm",
       search_results_for: 'Kết quả cho "{q}"',
       source_all: "Tất cả",
