@@ -106,6 +106,7 @@
         autoplay: 0,
         controls: 1,
         modestbranding: 1,
+        playsinline: 1,
         rel: 0,
       },
       events: {
@@ -173,13 +174,67 @@
   }
 
   let currentAlbumData = null;
+  let mobileAudioUnlocked = false;
+
+  function unlockMobileMediaSync() {
+    if (mobileAudioUnlocked) return;
+    mobileAudioUnlocked = true;
+    try {
+      window.AuraVisualizer?.resumeAudioContext?.();
+      if (ytReady && ytPlayer && typeof ytPlayer.unMute === "function") {
+        ytPlayer.unMute();
+      }
+    } catch (_) {}
+  }
+
+  function updateMediaSession(track) {
+    if (!("mediaSession" in navigator) || !track) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.title || "haeFM",
+        artist: track.artist || "haeFM",
+        album: "haeFM",
+        artwork: track.cover ? [{ src: track.cover, sizes: "512x512", type: "image/jpeg" }] : [],
+      });
+      navigator.mediaSession.setActionHandler("play", () => togglePlayPause());
+      navigator.mediaSession.setActionHandler("pause", () => togglePlayPause());
+      navigator.mediaSession.setActionHandler("previoustrack", () => playPrev());
+      navigator.mediaSession.setActionHandler("nexttrack", () => playNext());
+    } catch (_) {}
+  }
+
+  async function preResolveTopTracks(tracks, count = 8) {
+    const pending = (tracks || []).filter((tr) => tr.source === "itunes_pending").slice(0, count);
+    for (const tr of pending) {
+      if (tr.source !== "itunes_pending") continue;
+      try {
+        const res = await fetch(`/api/resolve?q=${encodeURIComponent(`${tr.title} ${tr.artist}`)}`);
+        const data = await res.json();
+        if (data.found && data.track && tr.source === "itunes_pending") {
+          tr.source = "youtube";
+          tr.videoId = data.track.videoId;
+          tr.duration = tr.duration || data.track.duration;
+          tr.durationText = tr.durationText || data.track.durationText;
+        }
+      } catch (_) {}
+    }
+  }
 
   async function playTrack(track, updateQueueFromList = null) {
     if (!track) return;
 
-    // Resolve official iTunes album track to full YouTube stream on demand
+    // Synchronously unlock mobile audio/YouTube gesture BEFORE any async fetch (fixes iOS Safari 2-tap bug!)
+    unlockMobileMediaSync();
+    if (track.source === "itunes_pending" && ytReady && ytPlayer) {
+      try {
+        ytPlayer.mute();
+        ytPlayer.playVideo();
+      } catch (_) {}
+    }
+
+    // Resolve official iTunes album/chart track to full YouTube stream on demand
     if (track.source === "itunes_pending") {
-      window.showToast(`Đang tải "${track.title}"...`);
+      window.showToast?.(`Loading "${track.title}"...`);
       try {
         const res = await fetch(`/api/resolve?q=${encodeURIComponent(`${track.title} ${track.artist}`)}`);
         const data = await res.json();
@@ -189,12 +244,12 @@
           track.duration = track.duration || data.track.duration;
           track.durationText = track.durationText || data.track.durationText;
         } else {
-          window.showToast("Không tìm thấy nguồn phát cho bài này, chuyển bài tiếp theo...");
+          window.showToast?.("Could not find stream, skipping...");
           playNext();
           return;
         }
       } catch {
-        window.showToast("Lỗi khi tải bài hát.");
+        window.showToast?.("Failed to load track.");
         return;
       }
     }
@@ -217,6 +272,7 @@
 
     currentTrack = track;
     updateNowPlayingUI(track);
+    updateMediaSession(track);
     window.AuraStudio.shiftMeshFromTrackSeed(track.title + track.artist);
     fetchLyricsForTrack(track);
     renderQueue();
@@ -230,7 +286,12 @@
         return;
       }
       ytPlayer.loadVideoById(track.videoId);
-      ytPlayer.setVolume(muted ? 0 : volume);
+      if (muted) ytPlayer.mute();
+      else {
+        ytPlayer.unMute();
+        ytPlayer.setVolume(volume);
+      }
+      ytPlayer.playVideo();
       setPlayingUI(true, false);
     } else {
       if (ytReady && ytPlayer && typeof ytPlayer.pauseVideo === "function") {
@@ -474,6 +535,8 @@
       const data = await res.json();
       homeTracks = data.tracks || [];
       renderHomeList();
+      // Quietly pre-resolve top chart songs in background so mobile 1-tap playback is instant!
+      preResolveTopTracks(homeTracks, 10);
     } catch {
       listEl.innerHTML = `<div class="status-banner">Không thể kết nối máy chủ tìm kiếm.</div>`;
     }
