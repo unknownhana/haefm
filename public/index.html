@@ -18,7 +18,7 @@
     rel="stylesheet"
   />
   <script src="https://unpkg.com/lucide@latest"></script>
-  <link rel="stylesheet" href="/style.css?v=11" />
+  <link rel="stylesheet" href="/style.css?v=12" />
 </head>
 <body>
   <!-- ================= MULTI-LAYER CUSTOMIZABLE BACKGROUND ================= -->
@@ -93,9 +93,14 @@
 
       <div class="playlist-header">
         <span data-i18n="playlists_heading">YOUR PLAYLISTS</span>
-        <button id="btn-new-playlist" class="icon-btn-sm" title="New Playlist">
-          <i data-lucide="plus"></i>
-        </button>
+        <div style="display:flex;gap:4px">
+          <button id="btn-import-spotify" class="icon-btn-sm" title="Import Spotify Playlist">
+            <i data-lucide="download-cloud"></i>
+          </button>
+          <button id="btn-new-playlist" class="icon-btn-sm" title="New Playlist">
+            <i data-lucide="plus"></i>
+          </button>
+        </div>
       </div>
       <div id="playlist-list" class="playlist-list"></div>
 
@@ -789,15 +794,26 @@
     </nav>
   </div>
 
-  <!-- ================= FLOW MODE OVERLAY ================= -->
+  <!-- ================= VINYL FLOW MODE OVERLAY ================= -->
   <div id="zen-overlay" class="zen-overlay hidden">
     <button id="btn-exit-zen" class="pill-btn zen-exit-btn">
       <i data-lucide="minimize-2"></i>
       <span data-i18n="exit_zen">Exit Flow Mode</span>
     </button>
     <div class="zen-center">
-      <div class="zen-art-wrap" id="zen-art-wrap">
-        <img id="zen-cover" src="/haefm-cover.svg" alt="haeFM Flow cover" />
+      <div class="vinyl-stage" id="vinyl-stage" title="Click to Play / Pause">
+        <div class="vinyl-aura"></div>
+        <svg class="vinyl-progress-svg" viewBox="0 0 280 280">
+          <circle class="vinyl-ring-track" cx="140" cy="140" r="130" />
+          <circle id="vinyl-ring-fill" class="vinyl-ring-fill" cx="140" cy="140" r="130" />
+        </svg>
+        <div class="vinyl-disc" id="zen-art-wrap">
+          <div class="vinyl-grooves"></div>
+          <div class="vinyl-label">
+            <img id="zen-cover" src="/haefm-cover.svg" alt="haeFM Flow cover" />
+          </div>
+          <div class="vinyl-spindle"></div>
+        </div>
       </div>
       <h2 id="zen-title">haeFM Flow</h2>
       <p id="zen-artist" data-i18n="zen_subtitle">Deep focus in your personal sound space</p>
@@ -919,6 +935,6 @@
   <script src="/visualizer.js?v=9"></script>
   <script src="/studio.js?v=9"></script>
   <script src="/auth.js?v=10"></script>
-  <script src="/app.js?v=11"></script>
+  <script src="/app.js?v=12"></script>
 </body>
 </html>

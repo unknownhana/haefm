@@ -533,6 +533,53 @@ def fetch_radio_stations(tag: str = "vn", query: str = "", limit: int = 30) -> l
     return stations
 
 
+def import_spotify_playlist(url: str) -> dict:
+    m = re.search(r"spotify\.com/(?:embed/)?playlist/([a-zA-Z0-9]+)", url or "")
+    if not m:
+        return {"found": False, "error": "Invalid Spotify playlist URL"}
+    pid = m.group(1)
+    embed_url = f"https://open.spotify.com/embed/playlist/{pid}"
+    html = http_get_text(embed_url, timeout=10)
+
+    next_match = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.DOTALL)
+    if not next_match:
+        return {"found": False, "error": "Could not read public Spotify playlist data"}
+
+    payload = json.loads(next_match.group(1))
+    entity = (
+        payload.get("props", {})
+        .get("pageProps", {})
+        .get("state", {})
+        .get("data", {})
+        .get("entity", {})
+    )
+    pl_name = entity.get("name") or entity.get("title") or "Spotify Playlist"
+    cover_sources = (entity.get("coverArt") or {}).get("sources") or []
+    pl_cover = cover_sources[0].get("url", "") if cover_sources else ""
+    track_list = entity.get("trackList") or []
+
+    tracks = []
+    for idx, item in enumerate(track_list[:50]):
+        title = (item.get("title") or "").strip()
+        artist = (item.get("subtitle") or "").strip()
+        if not title:
+            continue
+        dur_ms = int(item.get("duration") or 0)
+        dur = dur_ms // 1000
+        mins, secs = divmod(dur, 60)
+        tracks.append({
+            "id": f"sp_{pid}_{idx}",
+            "source": "itunes_pending",
+            "title": title,
+            "artist": artist or "Spotify Track",
+            "duration": dur,
+            "durationText": f"{mins}:{secs:02d}" if dur > 0 else "",
+            "cover": pl_cover,
+        })
+
+    return {"found": bool(tracks), "title": pl_name, "cover": pl_cover, "tracks": tracks}
+
+
 def search_lyrics(track: str, artist: str = "") -> dict:
     # Clean common YouTube suffixes like (Official MV), [Lyrics], | ...
     clean_track = re.sub(
@@ -646,6 +693,15 @@ class AuraHandler(http.server.SimpleHTTPRequestHandler):
                 "supabaseUrl": os.environ.get("SUPABASE_URL", "").strip(),
                 "supabaseAnonKey": os.environ.get("SUPABASE_ANON_KEY", "").strip(),
             })
+
+        if parsed.path == "/api/import-spotify":
+            url = (qs.get("url") or [""])[0].strip()
+            if not url:
+                return self.send_json({"found": False, "error": "Missing URL"})
+            try:
+                return self.send_json(import_spotify_playlist(url))
+            except Exception as e:
+                return self.send_json({"found": False, "error": str(e)})
 
         if parsed.path == "/api/radio":
             tag = (qs.get("tag") or ["vn"])[0].strip().lower()

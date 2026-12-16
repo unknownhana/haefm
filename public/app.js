@@ -193,6 +193,7 @@
 
     const coverWrap = document.getElementById("player-cover-wrap");
     coverWrap.classList.toggle("spinning", playing);
+    document.getElementById("zen-art-wrap")?.classList.toggle("spinning", playing);
   }
 
   let currentAlbumData = null;
@@ -497,9 +498,15 @@
     const dur = getDuration();
 
     if (!isSeeking && dur > 0) {
-      document.getElementById("seek-slider").value = ((cur / dur) * 100).toFixed(2);
+      const pct = Math.min(1, Math.max(0, cur / dur));
+      document.getElementById("seek-slider").value = (pct * 100).toFixed(2);
       document.getElementById("time-current").textContent = formatTime(cur);
       document.getElementById("time-total").textContent = formatTime(dur);
+      const ring = document.getElementById("vinyl-ring-fill");
+      if (ring) {
+        const circ = 816.81;
+        ring.style.strokeDashoffset = (circ * (1 - pct)).toFixed(2);
+      }
     }
 
     if (syncedLyrics.length) {
@@ -1204,6 +1211,37 @@
       dz.classList.remove("dragover");
       handleLocalFiles(e.dataTransfer.files);
     });
+
+    // Import public Spotify Playlist URL
+    document.getElementById("btn-import-spotify")?.addEventListener("click", async () => {
+      const url = prompt("Paste a public Spotify Playlist URL (https://open.spotify.com/playlist/...):");
+      if (!url || !url.trim()) return;
+      window.showToast?.("Importing Spotify playlist...");
+      try {
+        const res = await fetch(`/api/import-spotify?url=${encodeURIComponent(url.trim())}`);
+        const data = await res.json();
+        if (!data.found || !data.tracks?.length) {
+          window.showToast?.("Could not read Spotify playlist. Make sure it's a public playlist URL!");
+          return;
+        }
+        const newPl = {
+          id: `pl_sp_${Date.now()}`,
+          name: data.title || "Spotify Import",
+          tracks: data.tracks,
+        };
+        playlists.unshift(newPl);
+        saveJSON(PLAYLISTS_KEY, playlists);
+        renderSidebarPlaylists();
+        openPlaylistView(newPl.id);
+        preResolveTopTracks(newPl.tracks, 6);
+        window.showToast?.(`Imported "${newPl.name}" (${newPl.tracks.length} tracks) ✓`);
+      } catch {
+        window.showToast?.("Failed to import Spotify playlist.");
+      }
+    });
+
+    // Click Vinyl Disc in Flow Mode to Play/Pause
+    document.getElementById("vinyl-stage")?.addEventListener("click", () => togglePlayPause());
 
     // New Playlist & Delete Playlist
     document.getElementById("btn-new-playlist").onclick = () => {
