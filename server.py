@@ -342,6 +342,20 @@ def fetch_trending_50(region: str, category: str) -> list:
     if cached and (now - cached[0]) < CACHE_TTL_SECONDS:
         return cached[1]
 
+    if region == "audio":
+        try:
+            if category == "trending":
+                tracks = get_audius_trending(limit=50)
+            elif category == "new":
+                tracks = search_audius("pop indie electronic", limit=40)
+            elif category == "chill":
+                tracks = search_audius("lofi chill ambient acoustic", limit=40)
+        except Exception:
+            tracks = []
+        tracks = tracks[:50]
+        TRENDING_CACHE[cache_key] = (now, tracks)
+        return tracks
+
     country = "vn" if region == "vn" else "us"
     tracks = []
 
