@@ -581,7 +581,19 @@ window.AuraStudio = (() => {
       } else {
         autoExtractAccentFromUrl(url);
       }
-      window.showToast?.(isVideo ? "Live MP4 wallpaper saved & color synced!" : "Wallpaper saved & icon color synced!");
+      // Also upload to Supabase Storage ("wallpapers" bucket) if signed in so it syncs across devices!
+      if (window.AuraAuth?.uploadWallpaperToCloud) {
+        window.AuraAuth.uploadWallpaperToCloud(file).then((cloudUrl) => {
+          if (cloudUrl) {
+            applyTheme({ bgMode: isVideo ? "video" : "image", bgUrl: cloudUrl });
+            window.showToast?.("Wallpaper uploaded to cloud & synced across devices ✓");
+          } else {
+            window.showToast?.(isVideo ? "Live MP4 saved locally & color synced!" : "Wallpaper saved locally & color synced!");
+          }
+        });
+      } else {
+        window.showToast?.(isVideo ? "Live MP4 wallpaper saved & color synced!" : "Wallpaper saved & icon color synced!");
+      }
     });
 
     // Apply URL (Direct Image, GIF, or MP4/WebM only — YouTube wallpaper removed)

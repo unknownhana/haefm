@@ -119,8 +119,10 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
       try {
         client = window.supabase.createClient(cfg.url, cfg.anonKey);
         if (statusEl) statusEl.textContent = "Connected to Supabase Cloud ✓ (Auto-sync active)";
-        const { data } = await client.auth.getUser();
-        setUser(data?.user || null, true);
+        // Clear any legacy local-only session now that Supabase Cloud is active
+        localStorage.removeItem(LOCAL_SESSION_KEY);
+        const { data } = await client.auth.getSession();
+        setUser(data?.session?.user || null, true);
         client.auth.onAuthStateChange((event, session) => {
           const pull = event === "SIGNED_IN" || event === "INITIAL_SESSION";
           setUser(session?.user || null, pull);
@@ -190,14 +192,38 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
     } catch (_) {}
   }
 
+  async function uploadWallpaperToCloud(file) {
+    if (!client || !currentUser) return null;
+    try {
+      const { data: { session } } = await client.auth.getSession();
+      if (!session) return null;
+      const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const path = `${session.user.id}/wallpaper_${Date.now()}.${ext}`;
+      const { error } = await client.storage.from("wallpapers").upload(path, file, {
+        upsert: true,
+        contentType: file.type || "image/jpeg",
+      });
+      if (error) return null;
+      const { data } = client.storage.from("wallpapers").getPublicUrl(path);
+      return data?.publicUrl || null;
+    } catch {
+      return null;
+    }
+  }
+
   async function pushCloudData(showNotification = false) {
     if (!client || !currentUser || isApplyingCloud) {
       if (showNotification) {
-        window.showToast?.(client ? "Sign in to sync to cloud." : "Connect Supabase to sync across devices.");
+        window.showToast?.(client ? "Please Sign In to sync to cloud." : "Connect Supabase to sync across devices.");
       }
       return;
     }
     try {
+      const { data: { session } } = await client.auth.getSession();
+      if (!session) {
+        if (showNotification) window.showToast?.("Session expired — please Sign Out and Sign In again!");
+        return;
+      }
       const theme = JSON.parse(localStorage.getItem("haefm_theme_v2") || "{}");
       if (theme.bgUrl === "__idb_local__" || (theme.bgUrl && theme.bgUrl.startsWith("blob:"))) {
         theme.bgUrl = "";
@@ -404,5 +430,5 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
     initClient();
   }
 
-  return { bindUI, pushCloudData, scheduleAutoSync };
+  return { bindUI, pushCloudData, scheduleAutoSync, uploadWallpaperToCloud };
 })();
