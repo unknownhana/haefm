@@ -279,11 +279,42 @@ def get_album_tracks_itunes(collection_id: str) -> dict:
     return {"id": str(collection_id), "title": "Album", "artist": "", "cover": "", "tracks": []}
 
 
+VI_CHAR_RE = re.compile(
+    r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]",
+    re.IGNORECASE,
+)
+NON_VN_GENRES = {"k-pop", "j-pop", "mandopop", "cantopop", "c-pop", "anime", "latin"}
+VN_ARTIST_HINTS = (
+    "soobin", "binz", "grey d", "hieuthuhai", "rpt mck", "mck", "orange", "tlinh",
+    "wren evans", "low g", "osad", "hngle", "dangrangto", "donal", "obito", "wxrdie",
+    "congb", "rhyder", "amee", "min", "erik", "justatee", "andree", "karik", "rhymastic",
+    "b ray", "2pillz", "wean", "da lab", "chillies", "the masked singer", "say hi",
+    "vstra", "marzuz", "mono", "son tung", "sơn tùng", "den", "đen", "vu.", "vũ.",
+    "lyly", "anh tu", "hoa minzy", "toc tien", "bich phuong", "phuong ly", "jack",
+    "phan manh quynh", "truc nhan", "noo phuoc thinh", "dong nhi", "bui truong linh",
+    "quang hung", "captain boy", "phap kieu", "coolkid", "hurrykng", "negav", "duong domic",
+)
+
+
+def is_vietnamese_chart_track(item: dict) -> bool:
+    genres = {str(g.get("name", "")).lower() for g in (item.get("genres") or [])}
+    if genres & NON_VN_GENRES:
+        return False
+    combined = f"{item.get('name', '')} {item.get('artistName', '')}"
+    if VI_CHAR_RE.search(combined):
+        return True
+    lower_c = combined.lower()
+    return any(hint in lower_c for hint in VN_ARTIST_HINTS)
+
+
 def fetch_apple_top_50(country: str) -> list:
-    url = f"https://rss.applemarketingtools.com/api/v2/{country}/music/most-played/50/songs.json"
+    limit_req = 100 if country == "vn" else 50
+    url = f"https://rss.applemarketingtools.com/api/v2/{country}/music/most-played/{limit_req}/songs.json"
     data = json.loads(http_get_text(url, timeout=8))
     tracks = []
-    for item in data.get("feed", {}).get("results", [])[:50]:
+    for item in data.get("feed", {}).get("results", []):
+        if country == "vn" and not is_vietnamese_chart_track(item):
+            continue
         sid = item.get("id")
         name = item.get("name")
         artist = item.get("artistName") or ""
@@ -299,6 +330,8 @@ def fetch_apple_top_50(country: str) -> list:
             "durationText": "",
             "cover": art,
         })
+        if len(tracks) >= 50:
+            break
     return tracks
 
 
