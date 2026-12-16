@@ -32,14 +32,9 @@
   let activePlaylistId = null;
   let searchSource = "all";
   let lastSearchQuery = "";
-  let offScreenOnly = localStorage.getItem("haefm_offscreen_v1") === "1";
   let hlsInstance = null;
   let radioStations = [];
   let radioLoaded = false;
-
-  function isOffScreenTrack(track) {
-    return Boolean(track && (track.source === "audius" || track.source === "local" || track.source === "radio" || track.source === "cloud"));
-  }
 
   function destroyHls() {
     if (hlsInstance) {
@@ -448,7 +443,6 @@
 
     const badge = document.getElementById("player-source-badge");
     badge.classList.remove("hidden");
-    badge.classList.toggle("offscreen-badge", isOffScreenTrack(track) && track.source !== "radio");
     badge.classList.toggle("live-badge", track.source === "radio");
     badge.textContent =
       track.source === "youtube"
@@ -456,32 +450,10 @@
         : track.source === "radio"
         ? "● LIVE FM"
         : track.source === "cloud"
-        ? "☁️ Cloud • Off-Screen"
+        ? "☁️ Cloud"
         : track.source === "audius"
-        ? "🌙 Off-Screen"
-        : "🌙 Local";
-
-    // Global Off-Screen Mode Toggle (filters Home, Search, Liked & Playlists to background-playable MP3 only)
-    const offscreenBtn = document.getElementById("btn-offscreen-toggle");
-    const syncOffScreenUI = () => {
-      offscreenBtn?.classList.toggle("active", offScreenOnly);
-    };
-    syncOffScreenUI();
-    offscreenBtn?.addEventListener("click", () => {
-      offScreenOnly = !offScreenOnly;
-      localStorage.setItem("haefm_offscreen_v1", offScreenOnly ? "1" : "0");
-      syncOffScreenUI();
-      loadHomeVibe(homeRegion, homeCategory);
-      updateLikedUI();
-      if (lastSearchQuery && document.getElementById("view-search").classList.contains("active")) {
-        performSearch(lastSearchQuery);
-      }
-      window.showToast?.(
-        offScreenOnly
-          ? "🌙 Off-Screen Mode ON — Showing background-playable MP3 tracks only"
-          : "Off-Screen Mode OFF — Showing all sources"
-      );
-    });
+        ? "Audius • FFT"
+        : "Local • FFT";
 
     // Zen / Flow mode metadata
     document.getElementById("zen-cover").src = cover;
@@ -608,17 +580,14 @@
     homeCategory = category;
     const listEl = document.getElementById("home-tracks-list");
     listEl.innerHTML = `<div class="status-banner">${escHtml(t("loading"))}</div>`;
-    const effectiveRegion = offScreenOnly ? (region === "vn" ? "audio_vn" : "audio_intl") : region;
     try {
       const res = await fetch(
-        `/api/trending?region=${encodeURIComponent(effectiveRegion)}&category=${encodeURIComponent(category)}`
+        `/api/trending?region=${encodeURIComponent(region)}&category=${encodeURIComponent(category)}`
       );
       const data = await res.json();
       homeTracks = data.tracks || [];
       renderHomeList();
-      if (!offScreenOnly) {
-        preResolveTopTracks(homeTracks, 10);
-      }
+      preResolveTopTracks(homeTracks, 10);
     } catch {
       listEl.innerHTML = `<div class="status-banner">Could not connect to music server.</div>`;
     }
@@ -665,28 +634,22 @@
     statusEl.classList.remove("hidden");
     document.getElementById("search-results-list").innerHTML = "";
 
-    const effectiveSource = offScreenOnly ? "audius" : searchSource;
     try {
       const [trackRes, albumRes] = await Promise.all([
-        fetch(`/api/search?q=${encodeURIComponent(q)}&source=${encodeURIComponent(effectiveSource)}`),
-        offScreenOnly ? Promise.resolve(null) : fetch(`/api/albums?q=${encodeURIComponent(q)}`),
+        fetch(`/api/search?q=${encodeURIComponent(q)}&source=${encodeURIComponent(searchSource)}`),
+        fetch(`/api/albums?q=${encodeURIComponent(q)}`),
       ]);
       const trackData = await trackRes.json();
-      const albumData = albumRes ? await albumRes.json() : { albums: [] };
+      const albumData = await albumRes.json();
       const rawTracks = trackData.tracks || [];
       const strictTracks = rawTracks.filter((tr) => matchesArtistStrict(q, tr));
       searchResults = strictTracks.length >= 3 ? strictTracks : rawTracks;
-      if (offScreenOnly) {
-        searchResults = searchResults.filter(isOffScreenTrack);
-      }
-      const officialAlbums = offScreenOnly ? [] : (albumData.albums || []);
+      const officialAlbums = albumData.albums || [];
 
       renderSearchAlbums(q, officialAlbums, strictTracks.length ? strictTracks : searchResults);
 
       if (!searchResults.length) {
-        statusEl.textContent = offScreenOnly
-          ? "No Off-Screen MP3 tracks found for this query. Try another keyword or turn off Off-Screen mode."
-          : t("no_results");
+        statusEl.textContent = t("no_results");
       } else {
         statusEl.classList.add("hidden");
         renderTrackList("search-results-list", searchResults);
@@ -793,18 +756,18 @@
           <div class="track-row-title">${escHtml(t.title)}</div>
           <div class="track-row-sub">
             <span>${escHtml(t.artist)}</span>
-            <span class="source-badge ${t.source === "radio" ? "live-badge" : isOffScreenTrack(t) ? "offscreen-badge" : ""}">${
+            <span class="source-badge ${t.source === "radio" ? "live-badge" : ""}">${
               t.source === "youtube"
                 ? "YouTube"
                 : t.source === "radio"
-                ? "● LIVE • Off-Screen"
+                ? "● LIVE FM"
                 : t.source === "cloud"
-                ? "☁️ Cloud • Off-Screen"
+                ? "☁️ Cloud"
                 : t.source === "audius"
-                ? "🌙 Off-Screen"
+                ? "Audius • FFT"
                 : t.source === "itunes_pending"
                 ? "Top Chart"
-                : "🌙 Local"
+                : "Local • FFT"
             }</span>
           </div>
         </div>
@@ -947,13 +910,10 @@
   }
 
   function updateLikedUI() {
-    const visibleLiked = offScreenOnly ? likedTracks.filter(isOffScreenTrack) : likedTracks;
-    document.getElementById("liked-count-badge").textContent = String(visibleLiked.length);
-    document.getElementById("liked-subtitle").textContent = `${visibleLiked.length} bài hát đã lưu`;
-    renderTrackList("liked-tracks-list", visibleLiked, {
-      emptyText: offScreenOnly
-        ? "No Off-Screen tracks in Liked Songs yet."
-        : "Nhấn biểu tượng trái tim ở bất kỳ bài hát nào để lưu vào đây.",
+    document.getElementById("liked-count-badge").textContent = String(likedTracks.length);
+    document.getElementById("liked-subtitle").textContent = `${likedTracks.length} saved tracks`;
+    renderTrackList("liked-tracks-list", likedTracks, {
+      emptyText: "Tap the heart icon on any song to save it here.",
     });
   }
 
@@ -1277,28 +1237,6 @@
       queueIndex = currentTrack ? 0 : -1;
       renderQueue();
     };
-
-    // Global Off-Screen Mode Toggle (filters Home, Search, Liked & Playlists to background-playable MP3 only)
-    const offscreenBtn = document.getElementById("btn-offscreen-toggle");
-    const syncOffScreenUI = () => {
-      offscreenBtn?.classList.toggle("active", offScreenOnly);
-    };
-    syncOffScreenUI();
-    offscreenBtn?.addEventListener("click", () => {
-      offScreenOnly = !offScreenOnly;
-      localStorage.setItem("haefm_offscreen_v1", offScreenOnly ? "1" : "0");
-      syncOffScreenUI();
-      loadHomeVibe(homeRegion, homeCategory);
-      updateLikedUI();
-      if (lastSearchQuery && document.getElementById("view-search").classList.contains("active")) {
-        performSearch(lastSearchQuery);
-      }
-      window.showToast?.(
-        offScreenOnly
-          ? "🌙 Off-Screen Mode ON — Showing background-playable MP3 tracks only"
-          : "Off-Screen Mode OFF — Showing all sources"
-      );
-    });
 
     // Zen / Flow mode
     const toggleZen = (enable) => {
