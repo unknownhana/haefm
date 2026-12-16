@@ -1,0 +1,17 @@
+{
+  "name": "haeFM — Your Personal Music Space",
+  "short_name": "haeFM",
+  "description": "Personalizable music streaming & Flow Mode studio",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07090f",
+  "theme_color": "#07090f",
+  "icons": [
+    {
+      "src": "/haefm-cover.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

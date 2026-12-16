@@ -1,0 +1,567 @@
+from concurrent.futures import ThreadPoolExecutor
+import http.server
+import json
+import os
+import re
+import socketserver
+import time
+import unicodedata
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+TRENDING_CACHE = {}
+WALLPAPER_CACHE = {}
+CACHE_TTL_SECONDS = 600
+
+PORT = int(os.environ.get("PORT", "8765"))
+HOST = "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1"
+PUBLIC_DIR = Path(__file__).parent / "public"
+
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7",
+}
+
+
+def http_get_text(url: str, timeout: int = 10) -> str:
+    req = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def parse_duration_to_seconds(text: str) -> int:
+    if not text:
+        return 0
+    parts = [p for p in text.strip().split(":") if p.isdigit()]
+    if len(parts) == 3:
+        return int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
+    if len(parts) == 2:
+        return int(parts[0]) * 60 + int(parts[1])
+    if len(parts) == 1:
+        return int(parts[0])
+    return 0
+
+
+COMPILATION_PATTERN = re.compile(
+    r"(top\s*\d+|liên khúc|lien khuc|tuyển tập|tuyen tap|bảng xếp hạng|bang xep hang|playlist|nonstop|1 giờ|1 hour|mix\b|compilation)",
+    re.IGNORECASE,
+)
+
+
+def search_youtube(query: str, limit: int = 18, filter_compilations: bool = False) -> list:
+    encoded = urllib.parse.quote_plus(query)
+    url = f"https://www.youtube.com/results?search_query={encoded}"
+    html = http_get_text(url, timeout=12)
+
+    match = re.search(r"var ytInitialData = (\{.*?\});</script>", html, re.DOTALL)
+    if not match:
+        match = re.search(r"ytInitialData\s*=\s*(\{.*?\});", html, re.DOTALL)
+    if not match:
+        return []
+
+    data = json.loads(match.group(1))
+    results = []
+    seen = set()
+
+    def walk(obj):
+        if len(results) >= limit:
+            return
+        if isinstance(obj, dict):
+            if "videoRenderer" in obj:
+                vr = obj["videoRenderer"]
+                vid = vr.get("videoId")
+                if vid and vid not in seen:
+                    title_runs = vr.get("title", {}).get("runs", [])
+                    title = "".join(r.get("text", "") for r in title_runs).strip()
+                    owner_runs = vr.get("ownerText", {}).get("runs", [])
+                    artist = "".join(r.get("text", "") for r in owner_runs).strip() or "YouTube"
+                    dur_text = vr.get("lengthText", {}).get("simpleText", "")
+                    duration = parse_duration_to_seconds(dur_text)
+                    # Skip livestreams and long >10 min compilations for clean music tracks
+                    if title and 60 <= duration <= 600:
+                        if filter_compilations and COMPILATION_PATTERN.search(title):
+                            return
+                        seen.add(vid)
+                        results.append({
+                            "id": f"yt_{vid}",
+                            "videoId": vid,
+                            "source": "youtube",
+                            "title": title,
+                            "artist": artist,
+                            "duration": duration,
+                            "durationText": dur_text,
+                            "cover": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                        })
+            else:
+                for v in obj.values():
+                    walk(v)
+        elif isinstance(obj, list):
+            for item in obj:
+                walk(item)
+
+    walk(data)
+    return results
+
+
+def normalize_vi(text: str) -> str:
+    if not text:
+        return ""
+    s = text.lower().replace("đ", "d")
+    s = unicodedata.normalize("NFD", s)
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", s)).strip()
+
+
+def matches_query_strict(query: str, title: str, artist: str) -> bool:
+    nq = normalize_vi(query)
+    if not nq:
+        return True
+    haystack = normalize_vi(f"{title} {artist}")
+    # Exact word-boundary phrase match (prevents "hung" matching "chung" or "hungtito")
+    return bool(re.search(rf"\b{re.escape(nq)}\b", haystack))
+
+
+def search_audius(query: str, limit: int = 12) -> list:
+    encoded = urllib.parse.quote_plus(query)
+    url = (
+        f"https://discoveryprovider.audius.co/v1/tracks/search"
+        f"?query={encoded}&app_name=haeFM"
+    )
+    raw = http_get_text(url, timeout=10)
+    payload = json.loads(raw)
+    tracks = []
+    for item in payload.get("data", []):
+        tid = item.get("id")
+        if not tid:
+            continue
+        title = item.get("title") or "Untitled"
+        artist = (item.get("user") or {}).get("name") or "Audius Artist"
+        if not matches_query_strict(query, title, artist):
+            continue
+        artwork = item.get("artwork") or {}
+        cover = (
+            artwork.get("480x480")
+            or artwork.get("150x150")
+            or artwork.get("1000x1000")
+            or ""
+        )
+        duration = int(item.get("duration") or 0)
+        mins, secs = divmod(duration, 60)
+        tracks.append({
+            "id": f"au_{tid}",
+            "trackId": tid,
+            "source": "audius",
+            "title": title,
+            "artist": artist,
+            "duration": duration,
+            "durationText": f"{mins}:{secs:02d}",
+            "cover": cover,
+            "streamUrl": f"https://discoveryprovider.audius.co/v1/tracks/{tid}/stream?app_name=haeFM",
+        })
+        if len(tracks) >= limit:
+            break
+    return tracks
+
+
+def get_audius_trending(limit: int = 12) -> list:
+    url = "https://discoveryprovider.audius.co/v1/tracks/trending?app_name=haeFM"
+    raw = http_get_text(url, timeout=10)
+    payload = json.loads(raw)
+    tracks = []
+    for item in payload.get("data", [])[:limit]:
+        tid = item.get("id")
+        if not tid:
+            continue
+        artwork = item.get("artwork") or {}
+        cover = (
+            artwork.get("480x480")
+            or artwork.get("150x150")
+            or artwork.get("1000x1000")
+            or ""
+        )
+        duration = int(item.get("duration") or 0)
+        mins, secs = divmod(duration, 60)
+        tracks.append({
+            "id": f"au_{tid}",
+            "trackId": tid,
+            "source": "audius",
+            "title": item.get("title") or "Untitled",
+            "artist": (item.get("user") or {}).get("name") or "Audius Artist",
+            "duration": duration,
+            "durationText": f"{mins}:{secs:02d}",
+            "cover": cover,
+            "streamUrl": f"https://discoveryprovider.audius.co/v1/tracks/{tid}/stream?app_name=haeFM",
+        })
+    return tracks
+
+
+def search_albums_itunes(query: str, limit: int = 8) -> list:
+    encoded = urllib.parse.quote_plus(query)
+    albums = []
+    seen = set()
+
+    for country in ("vn", "us"):
+        if len(albums) >= limit:
+            break
+        try:
+            url = (
+                f"https://itunes.apple.com/search"
+                f"?term={encoded}&entity=album&country={country}&limit={limit}"
+            )
+            data = json.loads(http_get_text(url, timeout=8))
+            for item in data.get("results", []):
+                cid = item.get("collectionId")
+                name = item.get("collectionName")
+                if not cid or not name or cid in seen:
+                    continue
+                seen.add(cid)
+                art = (item.get("artworkUrl100") or "").replace("100x100bb", "480x480bb")
+                year = (item.get("releaseDate") or "")[:4]
+                albums.append({
+                    "id": str(cid),
+                    "title": name,
+                    "artist": item.get("artistName") or query,
+                    "cover": art,
+                    "year": year,
+                    "trackCount": int(item.get("trackCount") or 0),
+                    "isAutoMix": False,
+                })
+                if len(albums) >= limit:
+                    break
+        except Exception:
+            continue
+    return albums
+
+
+def get_album_tracks_itunes(collection_id: str) -> dict:
+    for country in ("vn", "us"):
+        try:
+            url = f"https://itunes.apple.com/lookup?id={urllib.parse.quote_plus(collection_id)}&entity=song&country={country}"
+            data = json.loads(http_get_text(url, timeout=8))
+            results = data.get("results", [])
+            if not results:
+                continue
+            info = results[0]
+            art = (info.get("artworkUrl100") or "").replace("100x100bb", "480x480bb")
+            tracks = []
+            for item in results[1:]:
+                if item.get("wrapperType") != "track":
+                    continue
+                ms = int(item.get("trackTimeMillis") or 0)
+                dur = ms // 1000
+                mins, secs = divmod(dur, 60)
+                tracks.append({
+                    "id": f"it_{item.get('trackId')}",
+                    "source": "itunes_pending",
+                    "title": item.get("trackName") or "Untitled",
+                    "artist": item.get("artistName") or info.get("artistName") or "",
+                    "duration": dur,
+                    "durationText": f"{mins}:{secs:02d}" if dur > 0 else "",
+                    "cover": (item.get("artworkUrl100") or art).replace("100x100bb", "480x480bb"),
+                })
+            if tracks:
+                return {
+                    "id": str(collection_id),
+                    "title": info.get("collectionName") or "Album",
+                    "artist": info.get("artistName") or "",
+                    "cover": art,
+                    "year": (info.get("releaseDate") or "")[:4],
+                    "tracks": tracks,
+                }
+        except Exception:
+            continue
+    return {"id": str(collection_id), "title": "Album", "artist": "", "cover": "", "tracks": []}
+
+
+def fetch_apple_top_50(country: str) -> list:
+    url = f"https://rss.applemarketingtools.com/api/v2/{country}/music/most-played/50/songs.json"
+    data = json.loads(http_get_text(url, timeout=8))
+    tracks = []
+    for item in data.get("feed", {}).get("results", [])[:50]:
+        sid = item.get("id")
+        name = item.get("name")
+        artist = item.get("artistName") or ""
+        if not sid or not name:
+            continue
+        art = (item.get("artworkUrl100") or "").replace("100x100bb", "480x480bb")
+        tracks.append({
+            "id": f"chart_{country}_{sid}",
+            "source": "itunes_pending",
+            "title": name,
+            "artist": artist,
+            "duration": 0,
+            "durationText": "",
+            "cover": art,
+        })
+    return tracks
+
+
+def fetch_itunes_50(term: str, country: str) -> list:
+    url = (
+        f"https://itunes.apple.com/search"
+        f"?term={urllib.parse.quote_plus(term)}&entity=song&country={country}&limit=50"
+    )
+    data = json.loads(http_get_text(url, timeout=8))
+    tracks = []
+    seen = set()
+    for item in data.get("results", []):
+        tid = item.get("trackId")
+        name = item.get("trackName")
+        artist = item.get("artistName") or ""
+        key = (name or "").lower()
+        if not tid or not name or key in seen:
+            continue
+        seen.add(key)
+        ms = int(item.get("trackTimeMillis") or 0)
+        dur = ms // 1000
+        mins, secs = divmod(dur, 60)
+        art = (item.get("artworkUrl100") or "").replace("100x100bb", "480x480bb")
+        tracks.append({
+            "id": f"it_{tid}",
+            "source": "itunes_pending",
+            "title": name,
+            "artist": artist,
+            "duration": dur,
+            "durationText": f"{mins}:{secs:02d}" if dur > 0 else "",
+            "cover": art,
+        })
+        if len(tracks) >= 50:
+            break
+    return tracks
+
+
+def fetch_trending_50(region: str, category: str) -> list:
+    cache_key = (region, category)
+    now = time.time()
+    cached = TRENDING_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < CACHE_TTL_SECONDS:
+        return cached[1]
+
+    country = "vn" if region == "vn" else "us"
+    tracks = []
+
+    try:
+        if category == "trending":
+            tracks = fetch_apple_top_50(country)
+            if len(tracks) < 40:
+                tracks = fetch_itunes_50("V-Pop" if region == "vn" else "Top Hits Pop", country)
+        elif category == "new":
+            term = "V-Pop" if region == "vn" else "Pop Hits"
+            tracks = fetch_itunes_50(term, country)
+        elif category == "chill":
+            term = "Acoustic Indie Vietnam" if region == "vn" else "Chill Indie Pop"
+            tracks = fetch_itunes_50(term, country)
+    except Exception:
+        try:
+            tracks = fetch_itunes_50("V-Pop" if region == "vn" else "Top Hits Pop", country)
+        except Exception:
+            tracks = []
+
+    # Fallback to YouTube if Apple/iTunes returns fewer than 20 tracks
+    if len(tracks) < 20:
+        fallback_q = "official mv nhac tre viet nam hot" if region == "vn" else "official music video pop hits"
+        try:
+            tracks.extend(search_youtube(fallback_q, limit=30, filter_compilations=True))
+        except Exception:
+            pass
+
+    tracks = tracks[:50]
+    TRENDING_CACHE[cache_key] = (now, tracks)
+    return tracks
+
+
+def search_live_wallpapers(query: str, limit: int = 16) -> list:
+    slug = re.sub(r"[^a-z0-9]+", "-", normalize_vi(query or "anime")).strip("-") or "anime"
+    now = time.time()
+    cached = WALLPAPER_CACHE.get(slug)
+    if cached and (now - cached[0]) < CACHE_TTL_SECONDS:
+        return cached[1][:limit]
+
+    ids = []
+    for url in (
+        f"https://mixkit.co/free-stock-video/{slug}/",
+        f"https://mixkit.co/free-stock-video/discover/{slug}/",
+    ):
+        try:
+            html = http_get_text(url, timeout=8)
+            found = list(dict.fromkeys(re.findall(r"https://assets\.mixkit\.co/videos/(\d+)/\1-", html)))
+            for vid in found:
+                if vid not in ids:
+                    ids.append(vid)
+            if len(ids) >= limit:
+                break
+        except Exception:
+            continue
+
+    items = [
+        {
+            "id": vid,
+            "url": f"https://assets.mixkit.co/videos/{vid}/{vid}-720.mp4",
+            "thumb": f"https://assets.mixkit.co/videos/{vid}/{vid}-thumb-360-0.jpg",
+        }
+        for vid in ids[:limit]
+    ]
+    WALLPAPER_CACHE[slug] = (now, items)
+    return items
+
+
+def search_lyrics(track: str, artist: str = "") -> dict:
+    # Clean common YouTube suffixes like (Official MV), [Lyrics], | ...
+    clean_track = re.sub(
+        r"(\[.*?\]|\(.*?(official|mv|video|lyric|audio|remaster|hd|4k|live).*?\)|\|.*$)",
+        "",
+        track,
+        flags=re.IGNORECASE,
+    ).strip()
+    q = f"{clean_track} {artist}".strip() if artist and artist.lower() != "youtube" else clean_track
+    encoded = urllib.parse.quote_plus(q)
+    url = f"https://lrclib.net/api/search?q={encoded}"
+    raw = http_get_text(url, timeout=8)
+    items = json.loads(raw)
+    if not items and clean_track != q:
+        url2 = f"https://lrclib.net/api/search?q={urllib.parse.quote_plus(clean_track)}"
+        items = json.loads(http_get_text(url2, timeout=8))
+
+    if not items:
+        return {"found": False, "syncedLyrics": "", "plainLyrics": ""}
+
+    # Prefer item with syncedLyrics
+    best = next((i for i in items if i.get("syncedLyrics")), items[0])
+    return {
+        "found": True,
+        "trackName": best.get("trackName", ""),
+        "artistName": best.get("artistName", ""),
+        "syncedLyrics": best.get("syncedLyrics") or "",
+        "plainLyrics": best.get("plainLyrics") or "",
+    }
+
+
+class AuraHandler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(PUBLIC_DIR), **kwargs)
+
+    def log_message(self, format, *args):
+        pass  # Keep console clean
+
+    def send_json(self, data, status: int = 200):
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+
+        if parsed.path == "/api/search":
+            q = (qs.get("q") or [""])[0].strip()
+            source = (qs.get("source") or ["all"])[0].lower()
+            if not q:
+                return self.send_json({"tracks": []})
+
+            tracks = []
+            errors = []
+            if source in ("all", "youtube"):
+                try:
+                    tracks.extend(search_youtube(q, limit=24 if source == "youtube" else 20))
+                except Exception as e:
+                    errors.append(f"youtube: {e}")
+            if source in ("all", "audius"):
+                try:
+                    tracks.extend(search_audius(q, limit=14 if source == "audius" else 8))
+                except Exception as e:
+                    errors.append(f"audius: {e}")
+            return self.send_json({"tracks": tracks, "errors": errors})
+
+        if parsed.path == "/api/trending":
+            region = (qs.get("region") or ["vn"])[0].lower()
+            category = (qs.get("category") or ["trending"])[0].lower()
+            tracks = fetch_trending_50(region, category)
+            return self.send_json({"tracks": tracks})
+
+        if parsed.path == "/api/albums":
+            q = (qs.get("q") or [""])[0].strip()
+            if not q:
+                return self.send_json({"albums": []})
+            return self.send_json({"albums": search_albums_itunes(q, limit=8)})
+
+        if parsed.path == "/api/album":
+            cid = (qs.get("id") or [""])[0].strip()
+            if not cid:
+                return self.send_json({"tracks": []})
+            return self.send_json(get_album_tracks_itunes(cid))
+
+        if parsed.path == "/api/resolve":
+            q = (qs.get("q") or [""])[0].strip()
+            if not q:
+                return self.send_json({"found": False})
+            try:
+                hits = search_youtube(f"{q} official audio", limit=3, filter_compilations=True)
+                if not hits:
+                    hits = search_youtube(q, limit=3, filter_compilations=False)
+                if hits:
+                    return self.send_json({"found": True, "track": hits[0]})
+            except Exception:
+                pass
+            return self.send_json({"found": False})
+
+        if parsed.path == "/api/wallpapers":
+            q = (qs.get("q") or ["anime"])[0].strip()
+            return self.send_json({"videos": search_live_wallpapers(q, limit=16)})
+
+        if parsed.path == "/api/img":
+            target = (qs.get("url") or [""])[0].strip()
+            if not target.startswith(("http://", "https://")):
+                self.send_error(400)
+                return
+            try:
+                req = urllib.request.Request(target, headers=HEADERS)
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    raw = resp.read()
+                    ctype = resp.headers.get("Content-Type", "image/jpeg")
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.end_headers()
+                self.wfile.write(raw)
+            except Exception:
+                self.send_error(502)
+            return
+
+        if parsed.path == "/api/lyrics":
+            track = (qs.get("track") or [""])[0].strip()
+            artist = (qs.get("artist") or [""])[0].strip()
+            if not track:
+                return self.send_json({"found": False, "syncedLyrics": "", "plainLyrics": ""})
+            try:
+                return self.send_json(search_lyrics(track, artist))
+            except Exception as e:
+                return self.send_json({"found": False, "error": str(e)})
+
+        return super().do_GET()
+
+
+class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+if __name__ == "__main__":
+    PUBLIC_DIR.mkdir(parents=True, exist_ok=True)
+    server = ThreadingHTTPServer((HOST, PORT), AuraHandler)
+    print(f"haeFM server running at http://{HOST}:{PORT}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down AuraStream server.")
+        server.server_close()

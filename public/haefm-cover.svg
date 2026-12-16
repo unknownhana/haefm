@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="45%" r="70%">
+      <stop offset="0%" stop-color="#2a1628" />
+      <stop offset="55%" stop-color="#14101d" />
+      <stop offset="100%" stop-color="#090a10" />
+    </radialGradient>
+    <radialGradient id="sakuraGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f472b6" stop-opacity="0.45" />
+      <stop offset="55%" stop-color="#a855f7" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#090a10" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="petalGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fbcfe8" />
+      <stop offset="55%" stop-color="#f472b6" />
+      <stop offset="100%" stop-color="#db2777" />
+    </linearGradient>
+    <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="12" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Deep velvet background -->
+  <rect width="800" height="800" fill="url(#bgGrad)" />
+  <circle cx="400" cy="390" r="330" fill="url(#sakuraGlow)" />
+
+  <!-- Subtle vinyl grooves -->
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.06" stroke-width="1.5">
+    <circle cx="400" cy="380" r="290" />
+    <circle cx="400" cy="380" r="255" />
+    <circle cx="400" cy="380" r="220" />
+    <circle cx="400" cy="380" r="185" />
+  </g>
+  <circle cx="400" cy="380" r="150" fill="none" stroke="#f472b6" stroke-opacity="0.22" stroke-width="2" />
+
+  <!-- Floating delicate dust/petals -->
+  <g fill="#fbcfe8" opacity="0.45">
+    <circle cx="170" cy="190" r="3.5" />
+    <circle cx="635" cy="215" r="2.8" />
+    <circle cx="215" cy="595" r="2.5" />
+    <circle cx="610" cy="560" r="4" />
+    <circle cx="525" cy="145" r="2" />
+    <circle cx="290" cy="155" r="2.2" />
+  </g>
+
+  <!-- Central 5-petal Sakura Emblem -->
+  <g transform="translate(400 380)" filter="url(#softGlow)">
+    <g fill="url(#petalGrad)">
+      <path d="M0 -18 C-26 -64 -58 -88 -28 -118 C-13 -133 0 -103 0 -103 C0 -103 13 -133 28 -118 C58 -88 26 -64 0 -18 Z" />
+      <path d="M0 -18 C-26 -64 -58 -88 -28 -118 C-13 -133 0 -103 0 -103 C0 -103 13 -133 28 -118 C58 -88 26 -64 0 -18 Z" transform="rotate(72)" />
+      <path d="M0 -18 C-26 -64 -58 -88 -28 -118 C-13 -133 0 -103 0 -103 C0 -103 13 -133 28 -118 C58 -88 26 -64 0 -18 Z" transform="rotate(144)" />
+      <path d="M0 -18 C-26 -64 -58 -88 -28 -118 C-13 -133 0 -103 0 -103 C0 -103 13 -133 28 -118 C58 -88 26 -64 0 -18 Z" transform="rotate(216)" />
+      <path d="M0 -18 C-26 -64 -58 -88 -28 -118 C-13 -133 0 -103 0 -103 C0 -103 13 -133 28 -118 C58 -88 26 -64 0 -18 Z" transform="rotate(288)" />
+    </g>
+    <circle r="22" fill="#181022" />
+    <circle r="11" fill="#fff1f2" />
+  </g>
+
+  <!-- Subtle haeFM wordmark -->
+  <text
+    x="400"
+    y="708"
+    text-anchor="middle"
+    fill="#f8fafc"
+    fill-opacity="0.72"
+    font-family="'Outfit', 'Be Vietnam Pro', system-ui, sans-serif"
+    font-size="34"
+    font-weight="700"
+    letter-spacing="6"
+  >haeFM</text>
+</svg>

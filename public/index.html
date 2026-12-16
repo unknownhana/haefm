@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>haeFM — Your Personal Music Space</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#07090f" />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%2318141c'/%3E%3Cg transform='translate(32 32)' fill='%23f472b6'%3E%3Cpath d='M0-4 C-5-14 -11-18 -5-24 C-2-27 0-21 0-21 C0-21 2-27 5-24 C11-18 5-14 0-4 Z'/%3E%3Cpath d='M0-4 C-5-14 -11-18 -5-24 C-2-27 0-21 0-21 C0-21 2-27 5-24 C11-18 5-14 0-4 Z' transform='rotate(72)'/%3E%3Cpath d='M0-4 C-5-14 -11-18 -5-24 C-2-27 0-21 0-21 C0-21 2-27 5-24 C11-18 5-14 0-4 Z' transform='rotate(144)'/%3E%3Cpath d='M0-4 C-5-14 -11-18 -5-24 C-2-27 0-21 0-21 C0-21 2-27 5-24 C11-18 5-14 0-4 Z' transform='rotate(216)'/%3E%3Cpath d='M0-4 C-5-14 -11-18 -5-24 C-2-27 0-21 0-21 C0-21 2-27 5-24 C11-18 5-14 0-4 Z' transform='rotate(288)'/%3E%3Ccircle r='4.2' fill='%23fff1f2'/%3E%3C/g%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- ================= MULTI-LAYER CUSTOMIZABLE BACKGROUND ================= -->
+  <div id="background-stack" aria-hidden="true">
+    <div id="bg-mesh" class="bg-layer active">
+      <div class="mesh-blob blob-1"></div>
+      <div class="mesh-blob blob-2"></div>
+      <div class="mesh-blob blob-3"></div>
+    </div>
+    <div id="bg-image" class="bg-layer"></div>
+    <video id="bg-video" class="bg-layer" autoplay loop muted playsinline></video>
+    <div id="bg-dim"></div>
+    <canvas id="effects-canvas"></canvas>
+    <canvas id="visualizer-canvas"></canvas>
+  </div>
+
+  <!-- ================= APP SHELL ================= -->
+  <div id="app-shell">
+    <!-- LEFT SIDEBAR -->
+    <aside id="sidebar" class="glass-panel">
+      <div class="brand">
+        <div class="brand-logo" aria-label="haeFM Sakura Logo">
+          <svg class="sakura-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <g transform="translate(32 32)">
+              <path d="M0 -3.5 C-5.2 -13 -11.5 -17.5 -5.5 -23.5 C-2.5 -26.5 0 -20.5 0 -20.5 C0 -20.5 2.5 -26.5 5.5 -23.5 C11.5 -17.5 5.2 -13 0 -3.5 Z" fill="currentColor" opacity="0.96"/>
+              <path d="M0 -3.5 C-5.2 -13 -11.5 -17.5 -5.5 -23.5 C-2.5 -26.5 0 -20.5 0 -20.5 C0 -20.5 2.5 -26.5 5.5 -23.5 C11.5 -17.5 5.2 -13 0 -3.5 Z" transform="rotate(72)" fill="currentColor" opacity="0.96"/>
+              <path d="M0 -3.5 C-5.2 -13 -11.5 -17.5 -5.5 -23.5 C-2.5 -26.5 0 -20.5 0 -20.5 C0 -20.5 2.5 -26.5 5.5 -23.5 C11.5 -17.5 5.2 -13 0 -3.5 Z" transform="rotate(144)" fill="currentColor" opacity="0.96"/>
+              <path d="M0 -3.5 C-5.2 -13 -11.5 -17.5 -5.5 -23.5 C-2.5 -26.5 0 -20.5 0 -20.5 C0 -20.5 2.5 -26.5 5.5 -23.5 C11.5 -17.5 5.2 -13 0 -3.5 Z" transform="rotate(216)" fill="currentColor" opacity="0.96"/>
+              <path d="M0 -3.5 C-5.2 -13 -11.5 -17.5 -5.5 -23.5 C-2.5 -26.5 0 -20.5 0 -20.5 C0 -20.5 2.5 -26.5 5.5 -23.5 C11.5 -17.5 5.2 -13 0 -3.5 Z" transform="rotate(288)" fill="currentColor" opacity="0.96"/>
+              <circle r="4.2" fill="#0d0f17" opacity="0.55"/>
+              <circle r="2.2" fill="#ffffff" opacity="0.92"/>
+            </g>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-name">haeFM</span>
+          <span class="brand-tag">Personal Space</span>
+        </div>
+      </div>
+
+      <nav class="nav-section">
+        <button class="nav-item active" data-view="home">
+          <i data-lucide="home"></i>
+          <span data-i18n="nav_discover">Discover</span>
+        </button>
+        <button class="nav-item" data-view="search">
+          <i data-lucide="search"></i>
+          <span data-i18n="nav_search">Search</span>
+        </button>
+        <button class="nav-item" data-view="local">
+          <i data-lucide="hard-drive"></i>
+          <span data-i18n="nav_local">Local Files</span>
+          <span class="badge-pill" id="local-count-badge">0</span>
+        </button>
+        <button class="nav-item" data-view="liked">
+          <i data-lucide="heart"></i>
+          <span data-i18n="nav_liked">Liked Songs</span>
+          <span class="badge-pill" id="liked-count-badge">0</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <i data-lucide="settings"></i>
+          <span data-i18n="nav_settings">Settings &amp; Custom</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-divider"></div>
+
+      <div class="playlist-header">
+        <span data-i18n="playlists_heading">YOUR PLAYLISTS</span>
+        <button id="btn-new-playlist" class="icon-btn-sm" title="New Playlist">
+          <i data-lucide="plus"></i>
+        </button>
+      </div>
+      <div id="playlist-list" class="playlist-list"></div>
+
+      <!-- MINI YOUTUBE MV PREVIEW CONTAINER -->
+      <div id="yt-stage-wrapper" class="yt-stage collapsed">
+        <div class="yt-stage-bar">
+          <span class="yt-stage-label"><i data-lucide="tv"></i> Video / MV</span>
+          <button id="btn-toggle-mv-size" class="icon-btn-sm" title="Ẩn/hiện video">
+            <i data-lucide="chevron-down"></i>
+          </button>
+        </div>
+        <div class="yt-player-box">
+          <div id="yt-player"></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main id="main-content" class="glass-panel">
+      <header class="topbar">
+        <div class="search-box-wrap">
+          <i data-lucide="search" class="search-icon"></i>
+          <input
+            id="global-search-input"
+            type="text"
+            placeholder="Search any song, artist, album, remix..."
+            data-i18n-placeholder="search_placeholder"
+            autocomplete="off"
+          />
+          <button id="btn-clear-search" class="icon-btn-sm hidden" title="Clear">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="btn-zen-mode" class="pill-btn" title="Flow Mode">
+            <i data-lucide="focus"></i>
+            <span data-i18n="zen_mode">Flow Mode</span>
+          </button>
+          <button id="btn-open-studio" class="pill-btn accent-btn" title="Customize">
+            <i data-lucide="palette"></i>
+            <span data-i18n="customize_btn">Customize</span>
+          </button>
+          <button id="btn-auth-topbar" class="pill-btn" title="Account">
+            <i data-lucide="user"></i>
+            <span data-i18n="sign_in">Sign In</span>
+          </button>
+        </div>
+      </header>
+
+      <div id="view-container" class="view-container">
+        <!-- HOME VIEW -->
+        <section id="view-home" class="view active">
+          <div class="home-minimal-header">
+            <div class="region-switch" id="home-region-switch">
+              <button class="region-btn active" data-region="vn" data-i18n="region_vn">V-Pop</button>
+              <button class="region-btn" data-region="intl" data-i18n="region_intl">Global</button>
+            </div>
+            <div class="home-sub-chips" id="home-category-chips">
+              <button class="vibe-chip active" data-category="trending" data-i18n="cat_trending">Trending</button>
+              <button class="vibe-chip" data-category="new" data-i18n="cat_new">New Releases</button>
+              <button class="vibe-chip" data-category="chill" data-i18n="cat_chill">Chill</button>
+            </div>
+          </div>
+
+          <div id="home-tracks-list" class="track-list home-ranked-list"></div>
+        </section>
+
+        <!-- SEARCH VIEW -->
+        <section id="view-search" class="view">
+          <div class="section-header">
+            <h2 id="search-title" data-i18n="search_results_title">Search Results</h2>
+            <div class="source-tabs">
+              <button class="source-tab active" data-source="all" data-i18n="source_all">All</button>
+              <button class="source-tab" data-source="youtube">YouTube</button>
+              <button class="source-tab" data-source="audius">Audius • FFT</button>
+            </div>
+          </div>
+
+          <div id="search-albums-section" class="search-albums-section hidden">
+            <div class="sub-section-label" data-i18n="albums_section">Albums &amp; Artist Mix</div>
+            <div id="search-albums-row" class="albums-row"></div>
+          </div>
+
+          <div id="search-status" class="status-banner hidden"></div>
+          <div id="search-results-list" class="track-list"></div>
+        </section>
+
+        <!-- ALBUM / ARTIST COLLECTION DETAIL VIEW -->
+        <section id="view-album" class="view">
+          <button id="btn-album-back" class="pill-btn" style="margin-bottom:14px">
+            <i data-lucide="arrow-left"></i>
+            <span data-i18n="back_to_search">Back to Search</span>
+          </button>
+          <div class="playlist-hero album-hero">
+            <img id="album-view-cover" class="album-hero-cover" src="" alt="" />
+            <div style="min-width:0;flex:1">
+              <span class="hero-eyebrow" id="album-view-badge">ALBUM</span>
+              <h2 id="album-view-title">Album Title</h2>
+              <p id="album-view-subtitle">Artist</p>
+              <div class="album-hero-actions">
+                <button id="btn-album-play-all" class="pill-btn accent-btn">
+                  <i data-lucide="play"></i>
+                  <span data-i18n="play_all">Play All</span>
+                </button>
+                <button id="btn-album-save-pl" class="pill-btn">
+                  <i data-lucide="list-plus"></i>
+                  <span data-i18n="save_as_playlist">Save as Playlist</span>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div id="album-tracks-list" class="track-list home-ranked-list"></div>
+        </section>
+
+        <!-- LOCAL MUSIC VIEW -->
+        <section id="view-local" class="view">
+          <div class="section-header">
+            <h2>Nhạc từ máy tính (Real Audio Visualizer 100%)</h2>
+            <label for="local-file-input" class="pill-btn accent-btn cursor-pointer">
+              <i data-lucide="upload"></i>
+              <span>Thêm file nhạc</span>
+            </label>
+            <input id="local-file-input" type="file" accept="audio/*" multiple hidden />
+          </div>
+
+          <div id="local-dropzone" class="dropzone">
+            <i data-lucide="music-2"></i>
+            <h3>Kéo &amp; thả file MP3, WAV, FLAC, OGG vào đây</h3>
+            <p>Phát trực tiếp qua Web Audio API — sóng nhạc (Audio Visualizer) sẽ nhảy chuẩn theo từng nhịp bass!</p>
+          </div>
+
+          <div id="local-tracks-list" class="track-list"></div>
+        </section>
+
+        <!-- LIKED SONGS VIEW -->
+        <section id="view-liked" class="view">
+          <div class="playlist-hero liked-hero">
+            <div class="playlist-hero-art"><i data-lucide="heart"></i></div>
+            <div>
+              <span class="hero-eyebrow">BỘ SƯU TẬP</span>
+              <h2>Bài hát yêu thích</h2>
+              <p id="liked-subtitle">0 bài hát đã lưu</p>
+            </div>
+          </div>
+          <div id="liked-tracks-list" class="track-list"></div>
+        </section>
+
+        <!-- PLAYLIST DETAIL VIEW -->
+        <section id="view-playlist" class="view">
+          <div class="playlist-hero">
+            <div class="playlist-hero-art"><i data-lucide="list-music"></i></div>
+            <div>
+              <span class="hero-eyebrow">PLAYLIST CÁ NHÂN</span>
+              <h2 id="playlist-view-title">Tên Playlist</h2>
+              <p id="playlist-view-subtitle">0 bài hát</p>
+            </div>
+            <button id="btn-delete-playlist" class="pill-btn danger-btn" style="margin-left:auto">
+              <i data-lucide="trash-2"></i>
+              <span>Xóa playlist</span>
+            </button>
+          </div>
+          <div id="playlist-tracks-list" class="track-list"></div>
+        </section>
+
+        <!-- SETTINGS & CUSTOMIZATION VIEW -->
+        <section id="view-settings" class="view">
+          <div class="section-header">
+            <div>
+              <span class="hero-eyebrow" data-i18n="settings_eyebrow">HAEFM SETTINGS</span>
+              <h2 data-i18n="settings_title">Settings &amp; Customization</h2>
+            </div>
+            <div class="topbar-actions">
+              <div class="region-switch" id="settings-lang-switch" title="Language / Ngôn ngữ">
+                <button class="region-btn active" data-lang-btn="en">English</button>
+                <button class="region-btn" data-lang-btn="vi">Tiếng Việt</button>
+              </div>
+              <button id="btn-reset-theme" class="pill-btn">
+                <i data-lucide="rotate-ccw"></i>
+                <span data-i18n="reset_default">Reset Default</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="settings-tabs">
+            <button class="settings-tab active" data-settings-tab="custom">
+              <i data-lucide="palette"></i> <span data-i18n="settings_tab_custom">Custom UI &amp; Effects</span>
+            </button>
+            <button class="settings-tab" data-settings-tab="playback">
+              <i data-lucide="sliders"></i> <span data-i18n="settings_tab_playback">Playback &amp; Language</span>
+            </button>
+            <button class="settings-tab" data-settings-tab="backup">
+              <i data-lucide="hard-drive-download"></i> <span data-i18n="settings_tab_backup">Save &amp; Share Theme</span>
+            </button>
+          </div>
+
+          <!-- SETTINGS TAB: CUSTOM -->
+          <div id="settings-tab-custom" class="settings-pane active">
+            <div class="settings-grid">
+              <div class="settings-card">
+                <h3><i data-lucide="sparkles"></i> <span data-i18n="presets_title">Space Presets (1-Click)</span></h3>
+                <p class="settings-desc" data-i18n="presets_desc">Switch wallpaper, ambient effects, and color palette in one click.</p>
+                <div id="settings-presets-grid" class="preset-cards"></div>
+              </div>
+
+              <div class="settings-card">
+                <h3><i data-lucide="image"></i> <span data-i18n="bg_title">Static &amp; Live Wallpaper</span></h3>
+                <p class="settings-desc" data-i18n="bg_desc">Use dynamic album mesh, static photos, or looping video wallpapers (.mp4/.webm).</p>
+                <div class="segmented-control" id="settings-bg-mode">
+                  <button data-bg-mode="mesh" class="active" data-i18n="bg_mesh">Dynamic Mesh</button>
+                  <button data-bg-mode="image" data-i18n="bg_image">Static Image</button>
+                  <button data-bg-mode="video" data-i18n="bg_video">Live Video</button>
+                </div>
+                <div class="studio-row" style="margin-bottom:8px">
+                  <label for="bg-upload-input" class="pill-btn full-width cursor-pointer">
+                    <i data-lucide="upload-cloud"></i> <span data-i18n="upload_bg">Upload Image / GIF / MP4 from PC</span>
+                  </label>
+                </div>
+                <div class="studio-row" style="margin-bottom:10px">
+                  <input
+                    id="settings-bg-url-input"
+                    type="text"
+                    class="studio-input"
+                    placeholder="Direct Image / GIF / .mp4 URL..."
+                  />
+                  <button id="btn-settings-apply-bg-url" class="icon-btn-sm accent-fill" title="Apply">
+                    <i data-lucide="check"></i>
+                  </button>
+                </div>
+                <div class="studio-mini-gallery" id="settings-bg-gallery" style="margin-bottom:14px"></div>
+
+                <div class="live-wp-box">
+                  <div class="sub-section-label" style="margin-bottom:8px">Live Video Library (Clean MP4)</div>
+                  <div class="studio-row" style="margin-bottom:8px">
+                    <input
+                      id="live-wp-search-input"
+                      type="text"
+                      class="studio-input"
+                      placeholder="Search live videos (anime, rain, stars, nature)..."
+                    />
+                    <button id="btn-live-wp-search" class="icon-btn-sm accent-fill" title="Search videos">
+                      <i data-lucide="search"></i>
+                    </button>
+                  </div>
+                  <div class="live-wp-chips" id="live-wp-chips">
+                    <button data-wp-q="anime" class="active">Anime</button>
+                    <button data-wp-q="rain">Rain</button>
+                    <button data-wp-q="stars">Stars</button>
+                    <button data-wp-q="nature">Nature</button>
+                    <button data-wp-q="city">City</button>
+                    <button data-wp-q="clouds">Clouds</button>
+                  </div>
+                  <div id="live-wp-grid" class="live-wp-grid"></div>
+                </div>
+                <div class="slider-group">
+                  <div class="slider-head"><span data-i18n="bg_dim">Background Dim</span><span data-bind-label="bgDim">45%</span></div>
+                  <input type="range" min="0" max="90" value="45" data-bind-range="bgDim" />
+                </div>
+                <div class="slider-group">
+                  <div class="slider-head"><span data-i18n="bg_blur">Background Blur</span><span data-bind-label="bgBlur">0px</span></div>
+                  <input type="range" min="0" max="30" value="0" data-bind-range="bgBlur" />
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <h3><i data-lucide="cloud-rain"></i> <span data-i18n="effects_title">Ambient Effects</span></h3>
+                <p class="settings-desc" data-i18n="effects_desc">Add atmosphere with rain, snow, fireflies, stars, or glowing bokeh.</p>
+                <div class="chip-grid" id="settings-effect-selector">
+                  <button data-effect="none" data-i18n="eff_none">Off</button>
+                  <button data-effect="rain" data-i18n="eff_rain">🌧️ Rain</button>
+                  <button data-effect="snow" data-i18n="eff_snow">❄️ Snow</button>
+                  <button data-effect="fireflies" class="active" data-i18n="eff_fireflies">✨ Fireflies</button>
+                  <button data-effect="stars" data-i18n="eff_stars">🌌 Starfield</button>
+                  <button data-effect="bokeh" data-i18n="eff_bokeh">🫧 Bokeh</button>
+                </div>
+                <div class="slider-group">
+                  <div class="slider-head"><span data-i18n="eff_intensity">Effect Density</span><span data-bind-label="effectIntensity">60%</span></div>
+                  <input type="range" min="15" max="150" value="60" data-bind-range="effectIntensity" />
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <h3><i data-lucide="activity"></i> <span data-i18n="vis_title">Audio Visualizer</span></h3>
+                <p class="settings-desc" data-i18n="vis_desc">Choose your background visualizer style (real FFT for Audius &amp; Local MP3).</p>
+                <div class="chip-grid" id="settings-vis-selector">
+                  <button data-vis="none" data-i18n="eff_none">Off</button>
+                  <button data-vis="bars" class="active" data-i18n="vis_bars">📊 Bars</button>
+                  <button data-vis="wave" data-i18n="vis_wave">〰️ Smooth Wave</button>
+                  <button data-vis="ring" data-i18n="vis_ring">⭕ Halo Ring</button>
+                  <button data-vis="mirror" data-i18n="vis_mirror">🪩 Mirror</button>
+                </div>
+                <div class="slider-group">
+                  <div class="slider-head"><span data-i18n="vis_opacity">Visualizer Intensity</span><span data-bind-label="visOpacity">75%</span></div>
+                  <input type="range" min="10" max="100" value="75" data-bind-range="visOpacity" />
+                </div>
+              </div>
+
+              <div class="settings-card" style="grid-column: 1 / -1">
+                <h3><i data-lucide="layers"></i> <span data-i18n="glass_title">Glassmorphism, Accent Color &amp; Font</span></h3>
+                <div class="settings-grid-3">
+                  <div class="slider-group">
+                    <div class="slider-head"><span data-i18n="glass_opacity">Glass Opacity</span><span data-bind-label="glassOpacity">52%</span></div>
+                    <input type="range" min="10" max="90" value="52" data-bind-range="glassOpacity" />
+                  </div>
+                  <div class="slider-group">
+                    <div class="slider-head"><span data-i18n="glass_blur">Glass Blur</span><span data-bind-label="glassBlur">22px</span></div>
+                    <input type="range" min="0" max="44" value="22" data-bind-range="glassBlur" />
+                  </div>
+                  <div class="slider-group">
+                    <div class="slider-head"><span data-i18n="corner_radius">Corner Radius</span><span data-bind-label="radius">18px</span></div>
+                    <input type="range" min="4" max="30" value="18" data-bind-range="radius" />
+                  </div>
+                </div>
+                <div class="color-row" style="margin-top:8px">
+                  <span data-i18n="accent_color">Accent Color</span>
+                  <div class="color-swatches" id="settings-swatches">
+                    <button class="swatch" data-color="#1ed760" style="background:#1ed760"></button>
+                    <button class="swatch" data-color="#38bdf8" style="background:#38bdf8"></button>
+                    <button class="swatch" data-color="#f472b6" style="background:#f472b6"></button>
+                    <button class="swatch" data-color="#a855f7" style="background:#a855f7"></button>
+                    <button class="swatch" data-color="#fb923c" style="background:#fb923c"></button>
+                    <button class="swatch" data-color="#facc15" style="background:#facc15"></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- SETTINGS TAB: PLAYBACK & LANGUAGE -->
+          <div id="settings-tab-playback" class="settings-pane">
+            <div class="settings-card" style="margin-bottom:14px">
+              <h3><i data-lucide="globe"></i> <span data-i18n="language_title">Language</span></h3>
+              <p class="settings-desc" data-i18n="language_desc">Choose your preferred display language for haeFM.</p>
+              <div class="region-switch">
+                <button class="region-btn active" data-lang-btn="en">English</button>
+                <button class="region-btn" data-lang-btn="vi">Tiếng Việt</button>
+              </div>
+            </div>
+            <div class="settings-card">
+              <h3><i data-lucide="disc-3"></i> <span data-i18n="settings_tab_playback">Playback</span></h3>
+              <label class="toggle-row" style="padding:10px 0;border-bottom:1px solid var(--border-glass)">
+                <span data-i18n="vinyl_toggle">Spinning Vinyl effect while playing</span>
+                <input id="settings-toggle-vinyl" type="checkbox" checked />
+              </label>
+              <label class="toggle-row" style="padding:10px 0">
+                <span data-i18n="mv_toggle">Keep YouTube MV preview expanded</span>
+                <input id="settings-toggle-mv" type="checkbox" />
+              </label>
+            </div>
+          </div>
+
+          <!-- SETTINGS TAB: BACKUP & ACCOUNT -->
+          <div id="settings-tab-backup" class="settings-pane">
+            <div class="settings-card" style="margin-bottom:14px">
+              <h3><i data-lucide="cloud"></i> Account &amp; Supabase Cloud Sync (Email / Google / Facebook)</h3>
+              <p class="settings-desc" id="supabase-status-text">
+                Connect your free Supabase project to enable Email/Password, Google &amp; Facebook login and sync themes/playlists across devices.
+              </p>
+              <div class="studio-row" style="margin-bottom:8px">
+                <input id="supabase-url-input" type="text" class="studio-input" placeholder="Supabase Project URL (https://xxxx.supabase.co)" />
+              </div>
+              <div class="studio-row" style="margin-bottom:10px">
+                <input id="supabase-key-input" type="password" class="studio-input" placeholder="Supabase Anon Public Key" />
+              </div>
+              <div class="studio-row" style="flex-wrap:wrap">
+                <button id="btn-save-supabase" class="pill-btn accent-btn">
+                  <i data-lucide="plug"></i> Connect Supabase
+                </button>
+                <button id="btn-open-auth-from-settings" class="pill-btn">
+                  <i data-lucide="log-in"></i> Open Sign In
+                </button>
+                <button id="btn-copy-sql" class="pill-btn">
+                  <i data-lucide="database"></i> Copy SQL Table
+                </button>
+              </div>
+            </div>
+
+            <div class="settings-card">
+              <h3><i data-lucide="share-2"></i> <span data-i18n="backup_title">Export &amp; Import Theme (haefm-theme.json)</span></h3>
+              <p class="settings-desc" data-i18n="backup_desc">Save your custom colors, glass blur, and effects to reuse or share with friends.</p>
+              <div class="studio-row" style="max-width:380px;margin-top:12px">
+                <button id="settings-btn-export" class="pill-btn accent-btn full-width">
+                  <i data-lucide="download"></i> <span data-i18n="export_json">Export haefm-theme.json</span>
+                </button>
+                <label for="import-theme-input" class="pill-btn full-width cursor-pointer">
+                  <i data-lucide="upload"></i> <span data-i18n="import_json">Import JSON</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- RIGHT PANEL: STUDIO / LYRICS / QUEUE -->
+    <aside id="right-panel" class="glass-panel open">
+      <div class="right-panel-tabs">
+        <button class="rp-tab active" data-panel="studio">
+          <i data-lucide="palette"></i>
+          <span data-i18n="rp_studio">Studio</span>
+        </button>
+        <button class="rp-tab" data-panel="lyrics">
+          <i data-lucide="mic-2"></i>
+          <span data-i18n="rp_lyrics">Lyrics</span>
+        </button>
+        <button class="rp-tab" data-panel="queue">
+          <i data-lucide="list-ordered"></i>
+          <span data-i18n="rp_queue">Queue</span>
+        </button>
+        <button id="btn-close-right-panel" class="icon-btn-sm" title="Đóng bảng">
+          <i data-lucide="panel-right-close"></i>
+        </button>
+      </div>
+
+      <!-- TAB 1: CUSTOMIZATION STUDIO -->
+      <div id="panel-studio" class="rp-content active">
+        <div class="studio-section">
+          <div class="studio-label">Preset không gian (1 chạm)</div>
+          <div id="studio-presets-grid" class="preset-cards"></div>
+        </div>
+
+        <div class="studio-section">
+          <div class="studio-label">Hình nền (Tĩnh / Động / Mesh)</div>
+          <div class="segmented-control" id="bg-mode-control">
+            <button data-bg-mode="mesh" class="active">Động Mesh</button>
+            <button data-bg-mode="image">Ảnh tĩnh</button>
+            <button data-bg-mode="video">Video động</button>
+          </div>
+
+          <div id="bg-custom-controls" class="studio-subpanel hidden">
+            <div class="studio-row">
+              <label for="bg-upload-input" class="pill-btn full-width cursor-pointer">
+                <i data-lucide="upload-cloud"></i>
+                <span id="bg-upload-label">Tải ảnh / video từ máy</span>
+              </label>
+              <input id="bg-upload-input" type="file" accept="image/*,video/mp4,video/webm" hidden />
+            </div>
+            <div class="studio-row">
+              <input
+                id="bg-url-input"
+                type="text"
+                class="studio-input"
+                placeholder="Direct Image / GIF / .mp4 URL..."
+              />
+              <button id="btn-apply-bg-url" class="icon-btn-sm accent-fill" title="Áp dụng">
+                <i data-lucide="check"></i>
+              </button>
+            </div>
+            <div class="studio-mini-gallery" id="bg-sample-gallery"></div>
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-head"><span>Độ tối nền (Dim)</span><span id="val-bg-dim">45%</span></div>
+            <input id="slider-bg-dim" type="range" min="0" max="90" value="45" />
+          </div>
+          <div class="slider-group">
+            <div class="slider-head"><span>Độ mờ nền (Blur)</span><span id="val-bg-blur">0px</span></div>
+            <input id="slider-bg-blur" type="range" min="0" max="30" value="0" />
+          </div>
+        </div>
+
+        <div class="studio-section">
+          <div class="studio-label">Hiệu ứng môi trường</div>
+          <div class="chip-grid" id="effect-selector">
+            <button data-effect="none">Tắt</button>
+            <button data-effect="rain">🌧️ Mưa rơi</button>
+            <button data-effect="snow">❄️ Tuyết rơi</button>
+            <button data-effect="fireflies" class="active">✨ Đom đóm</button>
+            <button data-effect="stars">🌌 Bầu trời sao</button>
+            <button data-effect="bokeh">🫧 Bokeh ánh sáng</button>
+          </div>
+          <div class="slider-group">
+            <div class="slider-head"><span>Mật độ hiệu ứng</span><span id="val-effect-intensity">60%</span></div>
+            <input id="slider-effect-intensity" type="range" min="15" max="150" value="60" />
+          </div>
+        </div>
+
+        <div class="studio-section">
+          <div class="studio-label">Sóng nhạc (Audio Visualizer)</div>
+          <div class="chip-grid" id="visualizer-selector">
+            <button data-vis="none">Tắt</button>
+            <button data-vis="bars" class="active">📊 Thanh Bar</button>
+            <button data-vis="wave">〰️ Sóng mượt</button>
+            <button data-vis="ring">⭕ Vòng Halo</button>
+            <button data-vis="mirror">🪩 Đối xứng</button>
+          </div>
+          <div class="slider-group">
+            <div class="slider-head"><span>Độ đậm Visualizer</span><span id="val-vis-opacity">75%</span></div>
+            <input id="slider-vis-opacity" type="range" min="10" max="100" value="75" />
+          </div>
+        </div>
+
+        <div class="studio-section">
+          <div class="studio-label">Giao diện &amp; Kính mờ (Glassmorphism)</div>
+          <div class="color-row">
+            <span>Màu nhấn (Accent)</span>
+            <div class="color-swatches">
+              <button class="swatch" data-color="#1ed760" style="background:#1ed760"></button>
+              <button class="swatch" data-color="#38bdf8" style="background:#38bdf8"></button>
+              <button class="swatch" data-color="#f472b6" style="background:#f472b6"></button>
+              <button class="swatch" data-color="#a855f7" style="background:#a855f7"></button>
+              <button class="swatch" data-color="#fb923c" style="background:#fb923c"></button>
+              <input id="picker-accent" type="color" value="#1ed760" title="Chọn màu bất kỳ" />
+            </div>
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-head"><span>Độ trong suốt kính</span><span id="val-glass-opacity">52%</span></div>
+            <input id="slider-glass-opacity" type="range" min="10" max="90" value="52" />
+          </div>
+          <div class="slider-group">
+            <div class="slider-head"><span>Độ mờ kính (Glass Blur)</span><span id="val-glass-blur">22px</span></div>
+            <input id="slider-glass-blur" type="range" min="0" max="44" value="22" />
+          </div>
+          <div class="slider-group">
+            <div class="slider-head"><span>Bo góc giao diện</span><span id="val-radius">18px</span></div>
+            <input id="slider-radius" type="range" min="4" max="30" value="18" />
+          </div>
+
+          <div class="studio-row">
+            <span style="font-size:12px;color:var(--text-muted)">Font chữ</span>
+            <select id="select-font" class="studio-select">
+              <option value="'Be Vietnam Pro', sans-serif">Be Vietnam Pro</option>
+              <option value="'Outfit', sans-serif">Outfit Modern</option>
+              <option value="'Plus Jakarta Sans', sans-serif">Plus Jakarta Sans</option>
+              <option value="'Space Grotesk', sans-serif">Space Grotesk</option>
+            </select>
+          </div>
+
+          <label class="toggle-row">
+            <span>Đĩa xoay Vinyl khi phát nhạc</span>
+            <input id="toggle-vinyl" type="checkbox" checked />
+          </label>
+        </div>
+
+        <div class="studio-footer-actions">
+          <button id="btn-export-theme" class="pill-btn full-width">
+            <i data-lucide="download"></i> Xuất Theme JSON
+          </button>
+          <label for="import-theme-input" class="pill-btn full-width cursor-pointer">
+            <i data-lucide="upload"></i> Nhập Theme
+          </label>
+          <input id="import-theme-input" type="file" accept=".json" hidden />
+        </div>
+      </div>
+
+      <!-- TAB 2: SYNCED LYRICS -->
+      <div id="panel-lyrics" class="rp-content">
+        <div id="lyrics-container" class="lyrics-container">
+          <div class="empty-state">
+            <i data-lucide="mic-2"></i>
+            <p>Phát một bài hát để xem lời bài hát đồng bộ tự động.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: QUEUE -->
+      <div id="panel-queue" class="rp-content">
+        <div class="queue-header">
+          <span>Đang phát &amp; Tiếp theo</span>
+          <button id="btn-clear-queue" class="text-btn">Xóa hàng chờ</button>
+        </div>
+        <div id="queue-list" class="queue-list"></div>
+      </div>
+    </aside>
+
+    <!-- BOTTOM PLAYER BAR -->
+    <footer id="player-bar" class="glass-panel">
+      <div class="player-left">
+        <div class="cover-wrap" id="player-cover-wrap">
+          <img
+            id="player-cover"
+            src="/haefm-cover.svg"
+            alt="haeFM cover"
+          />
+        </div>
+        <div class="player-meta">
+          <div class="player-title-row">
+            <span id="player-title" data-i18n="no_track_title">No track selected</span>
+            <span id="player-source-badge" class="source-badge hidden">YT</span>
+          </div>
+          <span id="player-artist" data-i18n="no_track_artist">Search or pick a song to start listening</span>
+        </div>
+        <button id="btn-like-current" class="icon-btn" title="Yêu thích">
+          <i data-lucide="heart"></i>
+        </button>
+        <button id="btn-add-to-playlist" class="icon-btn" title="Thêm vào playlist">
+          <i data-lucide="list-plus"></i>
+        </button>
+      </div>
+
+      <div class="player-center">
+        <div class="player-controls">
+          <button id="btn-shuffle" class="icon-btn" title="Phát ngẫu nhiên">
+            <i data-lucide="shuffle"></i>
+          </button>
+          <button id="btn-prev" class="icon-btn" title="Bài trước">
+            <i data-lucide="skip-back"></i>
+          </button>
+          <button id="btn-play" class="play-btn" title="Phát / Tạm dừng">
+            <i data-lucide="play"></i>
+          </button>
+          <button id="btn-next" class="icon-btn" title="Bài tiếp theo">
+            <i data-lucide="skip-forward"></i>
+          </button>
+          <button id="btn-repeat" class="icon-btn" title="Lặp lại">
+            <i data-lucide="repeat"></i>
+          </button>
+        </div>
+        <div class="progress-row">
+          <span id="time-current">0:00</span>
+          <input id="seek-slider" type="range" min="0" max="100" value="0" step="0.1" />
+          <span id="time-total">0:00</span>
+        </div>
+      </div>
+
+      <div class="player-right">
+        <button id="btn-toggle-mv" class="icon-btn" title="Hiện/Ẩn Video MV YouTube">
+          <i data-lucide="tv"></i>
+        </button>
+        <button id="btn-quick-lyrics" class="icon-btn" title="Lời bài hát">
+          <i data-lucide="mic-2"></i>
+        </button>
+        <button id="btn-quick-queue" class="icon-btn" title="Danh sách chờ">
+          <i data-lucide="list-ordered"></i>
+        </button>
+        <div class="volume-wrap">
+          <button id="btn-mute" class="icon-btn" title="Tắt tiếng">
+            <i data-lucide="volume-2"></i>
+          </button>
+          <input id="volume-slider" type="range" min="0" max="100" value="80" />
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ================= FLOW MODE OVERLAY ================= -->
+  <div id="zen-overlay" class="zen-overlay hidden">
+    <button id="btn-exit-zen" class="pill-btn zen-exit-btn">
+      <i data-lucide="minimize-2"></i>
+      <span data-i18n="exit_zen">Exit Flow Mode</span>
+    </button>
+    <div class="zen-center">
+      <div class="zen-art-wrap" id="zen-art-wrap">
+        <img id="zen-cover" src="/haefm-cover.svg" alt="haeFM Flow cover" />
+      </div>
+      <h2 id="zen-title">haeFM Flow</h2>
+      <p id="zen-artist" data-i18n="zen_subtitle">Deep focus in your personal sound space</p>
+      <div id="zen-lyric-line" class="zen-lyric-line"></div>
+    </div>
+  </div>
+
+  <!-- ================= AUTH MODAL (SUPABASE: EMAIL / GOOGLE / FACEBOOK) ================= -->
+  <div id="auth-modal" class="modal hidden">
+    <div class="modal-card glass-panel auth-modal-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+        <h3 style="margin:0">haeFM Account</h3>
+        <button id="btn-auth-close" class="icon-btn-sm"><i data-lucide="x"></i></button>
+      </div>
+
+      <div id="auth-signed-in-box" class="hidden">
+        <p class="settings-desc">Signed in as <strong id="auth-user-email"></strong></p>
+        <div class="studio-row">
+          <button id="btn-auth-sync-now" class="pill-btn accent-btn full-width">
+            <i data-lucide="cloud-upload"></i> Sync Now
+          </button>
+          <button id="btn-auth-signout" class="pill-btn danger-btn full-width">
+            <i data-lucide="log-out"></i> Sign Out
+          </button>
+        </div>
+      </div>
+
+      <div id="auth-form-box">
+        <div class="oauth-stack">
+          <button id="btn-oauth-google" class="pill-btn full-width oauth-btn">
+            <i data-lucide="chrome"></i> Continue with Google
+          </button>
+          <button id="btn-oauth-facebook" class="pill-btn full-width oauth-btn">
+            <i data-lucide="facebook"></i> Continue with Facebook
+          </button>
+        </div>
+
+        <div class="auth-divider"><span>or Email &amp; Password</span></div>
+
+        <div class="auth-inputs">
+          <input id="auth-email-input" type="email" class="studio-input" placeholder="Email address" />
+          <input id="auth-password-input" type="password" class="studio-input" placeholder="Password (min 6 chars)" />
+        </div>
+        <div class="studio-row" style="margin-top:12px">
+          <button id="btn-email-signin" class="pill-btn accent-btn full-width">Sign In</button>
+          <button id="btn-email-signup" class="pill-btn full-width">Sign Up</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= PLAYLIST MODAL ================= -->
+  <div id="playlist-modal" class="modal hidden">
+    <div class="modal-card glass-panel">
+      <h3 id="modal-title">Thêm vào Playlist</h3>
+      <div id="modal-body"></div>
+      <div class="modal-actions">
+        <button id="btn-modal-close" class="pill-btn">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden HTML5 Audio Element for Audius & Local MP3 -->
+  <audio id="html5-audio" crossorigin="anonymous"></audio>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- YouTube IFrame API & Supabase JS -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="/i18n.js"></script>
+  <script src="/effects.js"></script>
+  <script src="/visualizer.js"></script>
+  <script src="/studio.js"></script>
+  <script src="/auth.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
