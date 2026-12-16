@@ -743,17 +743,27 @@
     </div>
   </div>
 
-  <!-- ================= AUTH MODAL (SUPABASE: EMAIL / GOOGLE / FACEBOOK) ================= -->
+  <!-- ================= AUTH MODAL (SIGN IN & CREATE ACCOUNT PAGES) ================= -->
   <div id="auth-modal" class="modal hidden">
     <div class="modal-card glass-panel auth-modal-card">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
-        <h3 style="margin:0">haeFM Account</h3>
+        <div class="auth-header-brand">
+          <h3 id="auth-modal-heading" style="margin:0">Welcome back</h3>
+          <p id="auth-modal-sub" class="auth-sub">Sign in to your haeFM personal space</p>
+        </div>
         <button id="btn-auth-close" class="icon-btn-sm"><i data-lucide="x"></i></button>
       </div>
 
+      <!-- SIGNED IN PROFILE VIEW -->
       <div id="auth-signed-in-box" class="hidden">
-        <p class="settings-desc">Signed in as <strong id="auth-user-email"></strong></p>
-        <div class="studio-row">
+        <div class="auth-profile-card">
+          <div class="auth-avatar" id="auth-user-avatar">H</div>
+          <div style="min-width:0">
+            <div id="auth-user-name" style="font-weight:700;font-size:15px">User</div>
+            <div id="auth-user-email" style="font-size:12px;color:var(--text-muted)"></div>
+          </div>
+        </div>
+        <div class="studio-row" style="margin-top:14px">
           <button id="btn-auth-sync-now" class="pill-btn accent-btn full-width">
             <i data-lucide="cloud-upload"></i> Sync Now
           </button>
@@ -763,7 +773,8 @@
         </div>
       </div>
 
-      <div id="auth-form-box">
+      <!-- SCREEN 1: SIGN IN -->
+      <div id="auth-signin-view">
         <div class="oauth-stack">
           <button id="btn-oauth-google" class="pill-btn full-width oauth-btn">
             <i data-lucide="chrome"></i> Continue with Google
@@ -773,15 +784,48 @@
           </button>
         </div>
 
-        <div class="auth-divider"><span>or Email &amp; Password</span></div>
+        <div class="auth-divider"><span>or Sign in with Email</span></div>
 
         <div class="auth-inputs">
-          <input id="auth-email-input" type="email" class="studio-input" placeholder="Email address" />
-          <input id="auth-password-input" type="password" class="studio-input" placeholder="Password (min 6 chars)" />
+          <input id="signin-email-input" type="email" class="studio-input" placeholder="Email address" />
+          <input id="signin-password-input" type="password" class="studio-input" placeholder="Password" />
         </div>
-        <div class="studio-row" style="margin-top:12px">
-          <button id="btn-email-signin" class="pill-btn accent-btn full-width">Sign In</button>
-          <button id="btn-email-signup" class="pill-btn full-width">Sign Up</button>
+        <button id="btn-email-signin" class="pill-btn accent-btn full-width" style="margin-top:12px">
+          Sign In
+        </button>
+
+        <div class="auth-switch-row">
+          <span>Don't have an account?</span>
+          <button id="btn-go-signup" class="text-btn">Create Account</button>
+        </div>
+      </div>
+
+      <!-- SCREEN 2: CREATE ACCOUNT -->
+      <div id="auth-signup-view" class="hidden">
+        <div class="oauth-stack">
+          <button id="btn-oauth-google-2" class="pill-btn full-width oauth-btn">
+            <i data-lucide="chrome"></i> Sign up with Google
+          </button>
+          <button id="btn-oauth-facebook-2" class="pill-btn full-width oauth-btn">
+            <i data-lucide="facebook"></i> Sign up with Facebook
+          </button>
+        </div>
+
+        <div class="auth-divider"><span>or Create with Email</span></div>
+
+        <div class="auth-inputs">
+          <input id="signup-name-input" type="text" class="studio-input" placeholder="Display name (e.g. Hạ)" />
+          <input id="signup-email-input" type="email" class="studio-input" placeholder="Email address" />
+          <input id="signup-password-input" type="password" class="studio-input" placeholder="Password (min 6 characters)" />
+          <input id="signup-confirm-input" type="password" class="studio-input" placeholder="Confirm password" />
+        </div>
+        <button id="btn-email-signup" class="pill-btn accent-btn full-width" style="margin-top:12px">
+          Create Account
+        </button>
+
+        <div class="auth-switch-row">
+          <span>Already have an account?</span>
+          <button id="btn-go-signin" class="text-btn">Sign In</button>
         </div>
       </div>
     </div>

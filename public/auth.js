@@ -1,8 +1,12 @@
-// haeFM Supabase Auth (Email/Password + Google + Facebook) & Cloud Sync
+// haeFM Auth: Dedicated Sign In & Create Account screens (Supabase Cloud + Local Account fallback)
 window.AuraAuth = (() => {
   const CFG_KEY = "haefm_supabase_cfg_v1";
+  const LOCAL_USERS_KEY = "haefm_local_users_v1";
+  const LOCAL_SESSION_KEY = "haefm_local_session_v1";
+
   let client = null;
   let currentUser = null;
+  let authScreen = "signin"; // signin | signup
 
   const SQL_SCHEMA = `create table if not exists public.haefm_user_data (
   user_id uuid primary key references auth.users(id) on delete cascade,
@@ -16,15 +20,82 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);`;
 
   function loadCfg() {
-    try {
-      return JSON.parse(localStorage.getItem(CFG_KEY) || "{}");
-    } catch {
-      return {};
-    }
+    try { return JSON.parse(localStorage.getItem(CFG_KEY) || "{}"); } catch { return {}; }
   }
 
   function saveCfg(url, anonKey) {
     localStorage.setItem(CFG_KEY, JSON.stringify({ url: url.trim(), anonKey: anonKey.trim() }));
+  }
+
+  async function sha256(str) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function getLocalUsers() {
+    try { return JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || "{}"); } catch { return {}; }
+  }
+
+  function saveLocalUsers(users) {
+    localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(users));
+  }
+
+  function setAuthScreen(mode) {
+    authScreen = mode;
+    const heading = document.getElementById("auth-modal-heading");
+    const sub = document.getElementById("auth-modal-sub");
+    const signInView = document.getElementById("auth-signin-view");
+    const signUpView = document.getElementById("auth-signup-view");
+    const signedInBox = document.getElementById("auth-signed-in-box");
+
+    if (currentUser) {
+      if (heading) heading.textContent = "haeFM Profile";
+      if (sub) sub.textContent = client ? "Synced with Supabase Cloud" : "Local haeFM Account";
+      signInView?.classList.add("hidden");
+      signUpView?.classList.add("hidden");
+      signedInBox?.classList.remove("hidden");
+      return;
+    }
+
+    signedInBox?.classList.add("hidden");
+    if (mode === "signup") {
+      if (heading) heading.textContent = "Create Account";
+      if (sub) sub.textContent = "Join haeFM and customize your personal music space";
+      signInView?.classList.add("hidden");
+      signUpView?.classList.remove("hidden");
+    } else {
+      if (heading) heading.textContent = "Welcome back";
+      if (sub) sub.textContent = "Sign in to your haeFM personal space";
+      signUpView?.classList.add("hidden");
+      signInView?.classList.remove("hidden");
+    }
+  }
+
+  function setUser(user) {
+    currentUser = user;
+    const btn = document.getElementById("btn-auth-topbar");
+    const nameEl = document.getElementById("auth-user-name");
+    const emailEl = document.getElementById("auth-user-email");
+    const avatarEl = document.getElementById("auth-user-avatar");
+
+    if (user) {
+      const displayName = user.user_metadata?.full_name || user.name || user.email?.split("@")[0] || "Account";
+      if (btn) {
+        btn.innerHTML = `<i data-lucide="user-check"></i><span>${displayName}</span>`;
+        lucide.createIcons({ nodes: [btn] });
+      }
+      if (nameEl) nameEl.textContent = displayName;
+      if (emailEl) emailEl.textContent = user.email || "";
+      if (avatarEl) avatarEl.textContent = displayName.charAt(0).toUpperCase();
+      if (client) pullCloudData();
+    } else {
+      if (btn) {
+        const label = window.AuraI18n ? window.AuraI18n.t("sign_in") : "Sign In";
+        btn.innerHTML = `<i data-lucide="user"></i><span data-i18n="sign_in">${label}</span>`;
+        lucide.createIcons({ nodes: [btn] });
+      }
+    }
+    setAuthScreen(authScreen);
   }
 
   function initClient() {
@@ -33,7 +104,7 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
     if (cfg.url && cfg.anonKey && window.supabase?.createClient) {
       try {
         client = window.supabase.createClient(cfg.url, cfg.anonKey);
-        if (statusEl) statusEl.textContent = "Connected to Supabase ✓";
+        if (statusEl) statusEl.textContent = "Connected to Supabase Cloud ✓";
         client.auth.getSession().then(({ data }) => {
           setUser(data?.session?.user || null);
         });
@@ -46,36 +117,14 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
       }
     }
     client = null;
-    if (statusEl) statusEl.textContent = "Not connected — paste your free Supabase URL & Anon Key in Settings.";
-    return false;
-  }
-
-  function setUser(user) {
-    currentUser = user;
-    const btn = document.getElementById("btn-auth-topbar");
-    const signedInBox = document.getElementById("auth-signed-in-box");
-    const formBox = document.getElementById("auth-form-box");
-    const emailLabel = document.getElementById("auth-user-email");
-
-    if (user) {
-      const name = user.user_metadata?.full_name || user.email?.split("@")[0] || "Account";
-      if (btn) {
-        btn.innerHTML = `<i data-lucide="user-check"></i><span>${name}</span>`;
-        lucide.createIcons({ nodes: [btn] });
-      }
-      if (signedInBox) signedInBox.classList.remove("hidden");
-      if (formBox) formBox.classList.add("hidden");
-      if (emailLabel) emailLabel.textContent = user.email || name;
-      pullCloudData();
-    } else {
-      if (btn) {
-        const label = window.AuraI18n ? window.AuraI18n.t("sign_in") : "Sign In";
-        btn.innerHTML = `<i data-lucide="user"></i><span data-i18n="sign_in">${label}</span>`;
-        lucide.createIcons({ nodes: [btn] });
-      }
-      if (signedInBox) signedInBox.classList.add("hidden");
-      if (formBox) formBox.classList.remove("hidden");
+    if (statusEl) {
+      statusEl.textContent = "Local account mode active. Connect Supabase to enable Google/Facebook & cloud sync.";
     }
+    try {
+      const savedLocal = JSON.parse(localStorage.getItem(LOCAL_SESSION_KEY) || "null");
+      if (savedLocal) setUser(savedLocal);
+    } catch (_) {}
+    return false;
   }
 
   async function pullCloudData() {
@@ -99,9 +148,12 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
   }
 
   async function pushCloudData() {
-    if (!client || !currentUser) return;
+    if (!client || !currentUser) {
+      window.showToast?.("Saved locally! Connect Supabase in Settings to sync across devices.");
+      return;
+    }
     try {
-      const theme = JSON.parse(localStorage.getItem("aurastream_theme_v1") || "{}");
+      const theme = JSON.parse(localStorage.getItem("haefm_theme_v2") || "{}");
       const playlists = JSON.parse(localStorage.getItem("aurastream_playlists_v1") || "[]");
       const liked = JSON.parse(localStorage.getItem("aurastream_liked_v1") || "[]");
       await client.from("haefm_user_data").upsert({
@@ -111,76 +163,136 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
         liked,
         updated_at: new Date().toISOString(),
       });
-      window.showToast?.("Synced theme & playlists to cloud ✓");
-    } catch (e) {
-      window.showToast?.("Cloud sync skipped (check Supabase table setup).");
+      window.showToast?.("Synced theme & playlists to Supabase Cloud ✓");
+    } catch {
+      window.showToast?.("Cloud sync skipped (check Supabase SQL table).");
     }
   }
 
-  function requireClient() {
-    if (client) return true;
-    window.showToast?.("Paste your Supabase Project URL & Anon Key in Settings → Account first!");
-    return false;
+  async function handleOAuth(provider) {
+    if (!client) {
+      window.showToast?.(`Connect Supabase in Settings to enable ${provider} login!`);
+      return;
+    }
+    const { error } = await client.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: window.location.origin },
+    });
+    if (error) window.showToast?.(error.message);
   }
 
   function bindUI() {
     const modal = document.getElementById("auth-modal");
-    const openModal = () => modal?.classList.remove("hidden");
+    const openModal = (screen = "signin") => {
+      setAuthScreen(screen);
+      modal?.classList.remove("hidden");
+    };
     const closeModal = () => modal?.classList.add("hidden");
 
-    document.getElementById("btn-auth-topbar")?.addEventListener("click", openModal);
+    document.getElementById("btn-auth-topbar")?.addEventListener("click", () => openModal("signin"));
     document.getElementById("btn-auth-close")?.addEventListener("click", closeModal);
-    document.getElementById("btn-open-auth-from-settings")?.addEventListener("click", openModal);
+    document.getElementById("btn-open-auth-from-settings")?.addEventListener("click", () => openModal("signin"));
+
+    // Switch between Sign In & Create Account pages
+    document.getElementById("btn-go-signup")?.addEventListener("click", () => setAuthScreen("signup"));
+    document.getElementById("btn-go-signin")?.addEventListener("click", () => setAuthScreen("signin"));
 
     // OAuth Google & Facebook
-    document.getElementById("btn-oauth-google")?.addEventListener("click", async () => {
-      if (!requireClient()) return;
-      const { error } = await client.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: window.location.origin },
-      });
-      if (error) window.showToast?.(error.message);
+    ["btn-oauth-google", "btn-oauth-google-2"].forEach((id) => {
+      document.getElementById(id)?.addEventListener("click", () => handleOAuth("google"));
+    });
+    ["btn-oauth-facebook", "btn-oauth-facebook-2"].forEach((id) => {
+      document.getElementById(id)?.addEventListener("click", () => handleOAuth("facebook"));
     });
 
-    document.getElementById("btn-oauth-facebook")?.addEventListener("click", async () => {
-      if (!requireClient()) return;
-      const { error } = await client.auth.signInWithOAuth({
-        provider: "facebook",
-        options: { redirectTo: window.location.origin },
-      });
-      if (error) window.showToast?.(error.message);
-    });
-
-    // Email Sign In & Sign Up
-    const emailInput = document.getElementById("auth-email-input");
-    const passInput = document.getElementById("auth-password-input");
-
+    // Sign In submit
     document.getElementById("btn-email-signin")?.addEventListener("click", async () => {
-      if (!requireClient()) return;
-      const { error } = await client.auth.signInWithPassword({
-        email: emailInput.value.trim(),
-        password: passInput.value,
-      });
-      if (error) window.showToast?.(error.message);
-      else {
-        window.showToast?.("Signed in successfully!");
-        closeModal();
+      const email = document.getElementById("signin-email-input").value.trim().toLowerCase();
+      const pass = document.getElementById("signin-password-input").value;
+      if (!email || !pass) {
+        window.showToast?.("Please enter email and password.");
+        return;
       }
+      if (client) {
+        const { error } = await client.auth.signInWithPassword({ email, password: pass });
+        if (error) window.showToast?.(error.message);
+        else {
+          window.showToast?.("Welcome back to haeFM!");
+          closeModal();
+        }
+        return;
+      }
+      // Local account fallback
+      const users = getLocalUsers();
+      const rec = users[email];
+      const hash = await sha256(`${email}:${pass}`);
+      if (!rec || rec.hash !== hash) {
+        window.showToast?.("Invalid email or password.");
+        return;
+      }
+      const userObj = { id: rec.id, email, name: rec.name };
+      localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(userObj));
+      setUser(userObj);
+      window.showToast?.(`Welcome back, ${rec.name}!`);
+      closeModal();
     });
 
+    // Create Account submit
     document.getElementById("btn-email-signup")?.addEventListener("click", async () => {
-      if (!requireClient()) return;
-      const { error } = await client.auth.signUp({
-        email: emailInput.value.trim(),
-        password: passInput.value,
-      });
-      if (error) window.showToast?.(error.message);
-      else window.showToast?.("Account created! Check your email to confirm.");
+      const name = document.getElementById("signup-name-input").value.trim();
+      const email = document.getElementById("signup-email-input").value.trim().toLowerCase();
+      const pass = document.getElementById("signup-password-input").value;
+      const confirm = document.getElementById("signup-confirm-input").value;
+
+      if (!name || !email || !pass) {
+        window.showToast?.("Please fill in all fields.");
+        return;
+      }
+      if (pass.length < 6) {
+        window.showToast?.("Password must be at least 6 characters.");
+        return;
+      }
+      if (pass !== confirm) {
+        window.showToast?.("Passwords do not match!");
+        return;
+      }
+
+      if (client) {
+        const { error } = await client.auth.signUp({
+          email,
+          password: pass,
+          options: { data: { full_name: name } },
+        });
+        if (error) window.showToast?.(error.message);
+        else {
+          window.showToast?.("Account created! Check your email to confirm.");
+          setAuthScreen("signin");
+        }
+        return;
+      }
+
+      // Local account fallback
+      const users = getLocalUsers();
+      if (users[email]) {
+        window.showToast?.("This email is already registered. Try signing in!");
+        setAuthScreen("signin");
+        return;
+      }
+      const hash = await sha256(`${email}:${pass}`);
+      const id = `local_${Date.now()}`;
+      users[email] = { id, name, email, hash };
+      saveLocalUsers(users);
+      const userObj = { id, name, email };
+      localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(userObj));
+      setUser(userObj);
+      window.showToast?.(`Account created! Welcome, ${name} 🌸`);
+      closeModal();
     });
 
     document.getElementById("btn-auth-signout")?.addEventListener("click", async () => {
-      if (!client) return;
-      await client.auth.signOut();
+      if (client) await client.auth.signOut();
+      localStorage.removeItem(LOCAL_SESSION_KEY);
+      setUser(null);
       window.showToast?.("Signed out.");
       closeModal();
     });
