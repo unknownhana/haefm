@@ -2,6 +2,7 @@
 (() => {
   const LIKED_KEY = "aurastream_liked_v1";
   const PLAYLISTS_KEY = "aurastream_playlists_v1";
+  const CLOUD_TRACKS_KEY = "haefm_cloud_tracks_v1";
   function getFallbackCover() {
     return window.AuraStudio?.getDefaultCover ? window.AuraStudio.getDefaultCover() : "/haefm-cover.svg";
   }
@@ -23,7 +24,7 @@
   let queueIndex = -1;
   let homeTracks = [];
   let searchResults = [];
-  let localTracks = [];
+  let localTracks = loadJSON(CLOUD_TRACKS_KEY, []);
   let likedTracks = loadJSON(LIKED_KEY, []);
   let playlists = loadJSON(PLAYLISTS_KEY, [
     { id: "pl_chill", name: "Chill Đêm Khuya", tracks: [] },
@@ -37,7 +38,7 @@
   let radioLoaded = false;
 
   function isOffScreenTrack(track) {
-    return Boolean(track && (track.source === "audius" || track.source === "local" || track.source === "radio"));
+    return Boolean(track && (track.source === "audius" || track.source === "local" || track.source === "radio" || track.source === "cloud"));
   }
 
   function destroyHls() {
@@ -63,14 +64,14 @@
   function saveJSON(key, val) {
     try {
       localStorage.setItem(key, JSON.stringify(val));
-      if (key === LIKED_KEY || key === PLAYLISTS_KEY) {
+      if (key === LIKED_KEY || key === PLAYLISTS_KEY || key === CLOUD_TRACKS_KEY) {
         window.AuraAuth?.scheduleAutoSync?.();
       }
     } catch (_) {}
   }
 
   window.AuraAppSync = {
-    applyCloudLibrary({ playlists: cloudPlaylists, liked: cloudLiked }) {
+    applyCloudLibrary({ playlists: cloudPlaylists, liked: cloudLiked, cloudTracks: syncedCloud }) {
       if (Array.isArray(cloudLiked)) {
         likedTracks = cloudLiked;
         localStorage.setItem(LIKED_KEY, JSON.stringify(likedTracks));
@@ -81,6 +82,12 @@
         playlists = cloudPlaylists;
         localStorage.setItem(PLAYLISTS_KEY, JSON.stringify(playlists));
         renderSidebarPlaylists();
+      }
+      if (Array.isArray(syncedCloud)) {
+        const tempLocals = localTracks.filter((t) => t.source === "local");
+        localTracks = [...syncedCloud, ...tempLocals];
+        localStorage.setItem(CLOUD_TRACKS_KEY, JSON.stringify(syncedCloud));
+        renderLocalTracks();
       }
     },
   };
@@ -447,6 +454,8 @@
         ? "YouTube"
         : track.source === "radio"
         ? "● LIVE FM"
+        : track.source === "cloud"
+        ? "☁️ Cloud • Off-Screen"
         : track.source === "audius"
         ? "🌙 Off-Screen"
         : "🌙 Local";
@@ -782,6 +791,8 @@
                 ? "YouTube"
                 : t.source === "radio"
                 ? "● LIVE • Off-Screen"
+                : t.source === "cloud"
+                ? "☁️ Cloud • Off-Screen"
                 : t.source === "audius"
                 ? "🌙 Off-Screen"
                 : t.source === "itunes_pending"
@@ -833,29 +844,71 @@
     });
   }
 
-  // ================= LOCAL MUSIC FILES =================
-  function handleLocalFiles(fileList) {
-    const files = Array.from(fileList || []).filter((f) => f.type.startsWith("audio/") || /\.(mp3|wav|ogg|flac|m4a)$/i.test(f.name));
-    if (!files.length) return;
-    files.forEach((file) => {
-      const url = URL.createObjectURL(file);
-      const cleanName = file.name.replace(/\.[^/.]+$/, "");
-      localTracks.unshift({
-        id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        source: "local",
-        title: cleanName,
-        artist: "File từ máy tính",
-        duration: 0,
-        durationText: "Local",
-        cover: getFallbackCover(),
-        streamUrl: url,
-      });
-    });
+  // ================= MY MUSIC (CLOUD + LOCAL MP3) =================
+  function renderLocalTracks() {
     document.getElementById("local-count-badge").textContent = String(localTracks.length);
     renderTrackList("local-tracks-list", localTracks, {
-      emptyText: "Chưa có file nhạc nào được thêm.",
+      emptyText: "Upload MP3/M4A/WAV files here — they sync to your Cloud Account and play off-screen on iPhone!",
+      removable: true,
+      onRemove: (trackId) => {
+        const target = localTracks.find((t) => t.id === trackId);
+        if (target?.storagePath) {
+          window.AuraAuth?.deleteAudioFromCloud?.(target.storagePath);
+        }
+        localTracks = localTracks.filter((t) => t.id !== trackId);
+        saveJSON(CLOUD_TRACKS_KEY, localTracks.filter((t) => t.source === "cloud"));
+        renderLocalTracks();
+        window.showToast?.("Removed track from My Music.");
+      },
     });
-    window.showToast(`Đã thêm ${files.length} bài hát từ máy tính!`);
+  }
+
+  async function handleLocalFiles(fileList) {
+    const files = Array.from(fileList || []).filter(
+      (f) => f.type.startsWith("audio/") || /\.(mp3|wav|ogg|flac|m4a)$/i.test(f.name)
+    );
+    if (!files.length) return;
+
+    window.showToast?.(`Adding ${files.length} track(s)...`);
+    let uploadedCount = 0;
+
+    for (const file of files) {
+      const localUrl = URL.createObjectURL(file);
+      const cleanName = file.name.replace(/\.[^/.]+$/, "");
+      const trackObj = {
+        id: `my_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        source: "local",
+        title: cleanName,
+        artist: "My Music",
+        duration: 0,
+        durationText: "MP3",
+        cover: getFallbackCover(),
+        streamUrl: localUrl,
+      };
+      localTracks.unshift(trackObj);
+      renderLocalTracks();
+
+      // Upload to Supabase Storage ("music" bucket) so it persists & plays off-screen on iPhone!
+      if (window.AuraAuth?.uploadAudioToCloud) {
+        const uploaded = await window.AuraAuth.uploadAudioToCloud(file);
+        if (uploaded?.url) {
+          trackObj.source = "cloud";
+          trackObj.streamUrl = uploaded.url;
+          trackObj.storagePath = uploaded.path;
+          trackObj.artist = "My Cloud Music";
+          trackObj.durationText = "Cloud";
+          uploadedCount += 1;
+          saveJSON(CLOUD_TRACKS_KEY, localTracks.filter((t) => t.source === "cloud"));
+          renderLocalTracks();
+        }
+      }
+    }
+
+    if (uploadedCount > 0) {
+      window.showToast?.(`Uploaded ${uploadedCount} track(s) to Cloud Music ✓ (Syncs to iPhone!)`);
+    } else {
+      window.showToast?.(`Added ${files.length} local track(s). Create 'music' bucket on Supabase to sync across devices.`);
+    }
   }
 
   // ================= LIKED & PLAYLISTS =================
@@ -1315,6 +1368,7 @@
   window.AuraStudio.initUI();
   window.AuraAuth?.bindUI();
   bindEvents();
+  renderLocalTracks();
   updateLikedUI();
   renderSidebarPlaylists();
   renderQueue();

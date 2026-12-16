@@ -153,10 +153,11 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
       if (payload.theme && Object.keys(payload.theme).length && window.AuraStudio) {
         window.AuraStudio.applyTheme(payload.theme);
       }
-      if (Array.isArray(payload.playlists) || Array.isArray(payload.liked)) {
+      if (Array.isArray(payload.playlists) || Array.isArray(payload.liked) || Array.isArray(payload.cloudTracks)) {
         window.AuraAppSync?.applyCloudLibrary?.({
           playlists: payload.playlists,
           liked: payload.liked,
+          cloudTracks: payload.cloudTracks,
         });
       }
     } finally {
@@ -211,6 +212,32 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
     }
   }
 
+  async function uploadAudioToCloud(file) {
+    if (!client || !currentUser) return null;
+    try {
+      const { data: { session } } = await client.auth.getSession();
+      if (!session) return null;
+      const ext = (file.name.split(".").pop() || "mp3").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const path = `${session.user.id}/track_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
+      const { error } = await client.storage.from("music").upload(path, file, {
+        upsert: true,
+        contentType: file.type || "audio/mpeg",
+      });
+      if (error) return null;
+      const { data } = client.storage.from("music").getPublicUrl(path);
+      return data?.publicUrl ? { url: data.publicUrl, path } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function deleteAudioFromCloud(storagePath) {
+    if (!client || !currentUser || !storagePath) return;
+    try {
+      await client.storage.from("music").remove([storagePath]);
+    } catch (_) {}
+  }
+
   async function pushCloudData(showNotification = false) {
     if (!client || !currentUser || isApplyingCloud) {
       if (showNotification) {
@@ -231,6 +258,7 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
       }
       const playlists = JSON.parse(localStorage.getItem("aurastream_playlists_v1") || "[]");
       const liked = JSON.parse(localStorage.getItem("aurastream_liked_v1") || "[]");
+      const cloudTracks = JSON.parse(localStorage.getItem("haefm_cloud_tracks_v1") || "[]");
       const lang = localStorage.getItem("haefm_lang_v1") || "en";
 
       // Compact payload so user_metadata stays fast and lightweight
@@ -244,6 +272,7 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
         duration: t.duration,
         durationText: t.durationText,
         cover: t.cover,
+        storagePath: t.storagePath,
         streamUrl: t.source === "local" ? undefined : t.streamUrl,
       });
 
@@ -251,6 +280,7 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
         theme,
         lang,
         liked: liked.filter((t) => t.source !== "local").slice(0, 60).map(compactTrack),
+        cloudTracks: cloudTracks.filter((t) => t.source === "cloud").slice(0, 80).map(compactTrack),
         playlists: playlists.slice(0, 15).map((p) => ({
           id: p.id,
           name: p.name,
@@ -430,5 +460,5 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
     initClient();
   }
 
-  return { bindUI, pushCloudData, scheduleAutoSync, uploadWallpaperToCloud };
+  return { bindUI, pushCloudData, scheduleAutoSync, uploadWallpaperToCloud, uploadAudioToCloud, deleteAudioFromCloud };
 })();

@@ -74,8 +74,8 @@
           <span data-i18n="nav_search">Search</span>
         </button>
         <button class="nav-item" data-view="local">
-          <i data-lucide="hard-drive"></i>
-          <span data-i18n="nav_local">Local Files</span>
+          <i data-lucide="cloud-upload"></i>
+          <span data-i18n="nav_local">My Music</span>
           <span class="badge-pill" id="local-count-badge">0</span>
         </button>
         <button class="nav-item" data-view="liked">
@@ -244,21 +244,21 @@
           <div id="album-tracks-list" class="track-list home-ranked-list"></div>
         </section>
 
-        <!-- LOCAL MUSIC VIEW -->
+        <!-- MY CLOUD MUSIC VIEW -->
         <section id="view-local" class="view">
           <div class="section-header">
-            <h2>Nhạc từ máy tính (Real Audio Visualizer 100%)</h2>
+            <h2 data-i18n="local_heading">My Cloud Music (Off-Screen &amp; Real FFT)</h2>
             <label for="local-file-input" class="pill-btn accent-btn cursor-pointer">
               <i data-lucide="upload"></i>
-              <span>Thêm file nhạc</span>
+              <span data-i18n="add_music_files">Upload MP3</span>
             </label>
             <input id="local-file-input" type="file" accept="audio/*" multiple hidden />
           </div>
 
           <div id="local-dropzone" class="dropzone">
             <i data-lucide="music-2"></i>
-            <h3>Kéo &amp; thả file MP3, WAV, FLAC, OGG vào đây</h3>
-            <p>Phát trực tiếp qua Web Audio API — sóng nhạc (Audio Visualizer) sẽ nhảy chuẩn theo từng nhịp bass!</p>
+            <h3 data-i18n="dropzone_title">Drag &amp; drop MP3, M4A, WAV, FLAC files here</h3>
+            <p data-i18n="dropzone_desc">Auto-syncs to your Cloud Account — plays off-screen on iPhone/Android with 0% ads &amp; real FFT visualizer!</p>
           </div>
 
           <div id="local-tracks-list" class="track-list"></div>
@@ -914,11 +914,11 @@
   <script src="https://www.youtube.com/iframe_api"></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/i18n.js?v=9"></script>
+  <script src="/i18n.js?v=10"></script>
   <script src="/effects.js?v=9"></script>
   <script src="/visualizer.js?v=9"></script>
   <script src="/studio.js?v=9"></script>
-  <script src="/auth.js?v=9"></script>
-  <script src="/app.js?v=9"></script>
+  <script src="/auth.js?v=10"></script>
+  <script src="/app.js?v=10"></script>
 </body>
 </html>
