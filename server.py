@@ -518,6 +518,12 @@ class AuraHandler(http.server.SimpleHTTPRequestHandler):
                 pass
             return self.send_json({"found": False})
 
+        if parsed.path == "/api/config":
+            return self.send_json({
+                "supabaseUrl": os.environ.get("SUPABASE_URL", "").strip(),
+                "supabaseAnonKey": os.environ.get("SUPABASE_ANON_KEY", "").strip(),
+            })
+
         if parsed.path == "/api/wallpapers":
             q = (qs.get("q") or ["anime"])[0].strip()
             return self.send_json({"videos": search_live_wallpapers(q, limit=16)})

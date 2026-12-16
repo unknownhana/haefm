@@ -98,8 +98,18 @@ create policy "Users manage own haeFM data" on public.haefm_user_data
     setAuthScreen(authScreen);
   }
 
-  function initClient() {
-    const cfg = loadCfg();
+  async function initClient() {
+    let cfg = loadCfg();
+    // Auto-load global Supabase config from server environment (for all visitors across all browsers/devices)
+    if (!cfg.url || !cfg.anonKey) {
+      try {
+        const res = await fetch("/api/config");
+        const srv = await res.json();
+        if (srv.supabaseUrl && srv.supabaseAnonKey) {
+          cfg = { url: srv.supabaseUrl, anonKey: srv.supabaseAnonKey };
+        }
+      } catch (_) {}
+    }
     const statusEl = document.getElementById("supabase-status-text");
     if (cfg.url && cfg.anonKey && window.supabase?.createClient) {
       try {
