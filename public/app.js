@@ -3,6 +3,7 @@
   const LIKED_KEY = "aurastream_liked_v1";
   const PLAYLISTS_KEY = "aurastream_playlists_v1";
   const CLOUD_TRACKS_KEY = "haefm_cloud_tracks_v1";
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   function getFallbackCover() {
     return window.AuraStudio?.getDefaultCover ? window.AuraStudio.getDefaultCover() : "/haefm-cover.svg";
   }
@@ -317,8 +318,12 @@
         ytPlayer.pauseVideo();
       }
       destroyHls();
-      window.AuraVisualizer.connectAudioElement(audioEl);
-      window.AuraVisualizer.resumeAudioContext();
+      // IMPORTANT: On iOS, routing <audio> through Web Audio API AudioContext causes iOS to kill background audio when the screen locks!
+      // Keep native AVFoundation audio pipeline untouched on iOS so Live FM, My Music, and Audius play seamlessly off-screen.
+      if (!isIOS) {
+        window.AuraVisualizer.connectAudioElement(audioEl);
+        window.AuraVisualizer.resumeAudioContext();
+      }
       audioEl.volume = muted ? 0 : volume / 100;
 
       const isHls = track.source === "radio" && /\.m3u8(\?|$)/i.test(track.streamUrl || "");
@@ -341,7 +346,7 @@
           window.showToast?.("Tap Play to start audio.");
         });
       }
-      setPlayingUI(true, track.source !== "radio");
+      setPlayingUI(true, !isIOS && track.source !== "radio");
     }
   }
 
