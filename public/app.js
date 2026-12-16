@@ -933,6 +933,10 @@
   function updateLikeButtonState() {
     const btn = document.getElementById("btn-like-current");
     btn.classList.toggle("active", Boolean(currentTrack && isLiked(currentTrack.id)));
+    document.querySelectorAll(".track-row[data-id]").forEach((row) => {
+      const heart = row.querySelector(".btn-row-like");
+      if (heart) heart.classList.toggle("active", isLiked(row.dataset.id));
+    });
   }
 
   function updateLikedUI() {

@@ -1739,8 +1739,28 @@ input[type="range"]::-webkit-slider-thumb {
   color: var(--text-main);
 }
 
-.icon-btn.active {
+.icon-btn.active,
+.icon-btn-sm.active {
   color: var(--accent);
+}
+
+#btn-like-current.active,
+.btn-row-like.active {
+  color: #f43f5e;
+}
+
+#btn-like-current.active svg,
+.btn-row-like.active svg {
+  fill: #f43f5e;
+  stroke: #f43f5e;
+  filter: drop-shadow(0 0 8px rgba(244, 63, 94, 0.55));
+  animation: heartPop 0.28s ease;
+}
+
+@keyframes heartPop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.28); }
+  100% { transform: scale(1); }
 }
 
 .icon-btn-sm.accent-fill {
