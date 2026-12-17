@@ -720,8 +720,57 @@ def search_lyrics(track: str, artist: str = "") -> dict:
     }
 
 
+APP_VERSION = "1.0.5"
+UPDATE_CACHE = {"ts": 0.0, "data": None}
 DISCORD_CLIENT_ID = os.environ.get("DISCORD_CLIENT_ID", "1583029685930037260").strip()
 REMOTE_CONFIG_CACHE = None
+
+
+def _parse_ver(v: str) -> tuple:
+    nums = re.findall(r"\d+", str(v or "0"))
+    return tuple(int(n) for n in nums[:4]) if nums else (0,)
+
+
+def check_app_update(force: bool = False) -> dict:
+    now = time.time()
+    is_desktop = os.name == "nt" and not os.environ.get("PORT")
+    default_dl = "https://github.com/unknownhana/haefm/releases/latest/download/haeFM-Windows.exe"
+    default_rel = "https://github.com/unknownhana/haefm/releases/latest"
+
+    if not force and UPDATE_CACHE["data"] and (now - UPDATE_CACHE["ts"]) < 900:
+        return UPDATE_CACHE["data"]
+
+    result = {
+        "current": APP_VERSION,
+        "latest": APP_VERSION,
+        "hasUpdate": False,
+        "isDesktop": is_desktop,
+        "downloadUrl": default_dl,
+        "releaseUrl": default_rel,
+        "notes": "",
+    }
+    try:
+        req = urllib.request.Request(
+            "https://api.github.com/repos/unknownhana/haefm/releases/latest",
+            headers={**HEADERS, "Accept": "application/vnd.github+json"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            rel = json.loads(resp.read().decode("utf-8", errors="replace"))
+        tag = str(rel.get("tag_name") or "").lstrip("vV").strip()
+        if tag:
+            result["latest"] = tag
+            result["hasUpdate"] = _parse_ver(tag) > _parse_ver(APP_VERSION)
+            result["releaseUrl"] = rel.get("html_url") or default_rel
+            result["notes"] = (rel.get("name") or "").strip()
+            for asset in rel.get("assets") or []:
+                if str(asset.get("name") or "").lower().endswith(".exe"):
+                    result["downloadUrl"] = asset.get("browser_download_url") or default_dl
+                    break
+        UPDATE_CACHE["ts"] = now
+        UPDATE_CACHE["data"] = result
+    except Exception:
+        pass
+    return result
 
 
 def get_supabase_public_config() -> dict:
@@ -866,6 +915,13 @@ class AuraHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/open-update":
+            if os.name == "nt" and not os.environ.get("PORT"):
+                import webbrowser
+                info = check_app_update(force=False)
+                webbrowser.open(info.get("downloadUrl") or "https://github.com/unknownhana/haefm/releases/latest/download/haeFM-Windows.exe")
+                return self.send_json({"ok": True})
+            return self.send_json({"ok": False})
         if parsed.path == "/api/discord":
             try:
                 length = int(self.headers.get("Content-Length") or 0)
@@ -949,6 +1005,10 @@ class AuraHandler(http.server.SimpleHTTPRequestHandler):
 
         if parsed.path == "/api/config":
             return self.send_json(get_supabase_public_config())
+
+        if parsed.path == "/api/version":
+            force = (qs.get("force") or ["0"])[0] == "1"
+            return self.send_json(check_app_update(force=force))
 
         if parsed.path == "/api/import-spotify":
             url = (qs.get("url") or [""])[0].strip()

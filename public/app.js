@@ -1527,6 +1527,77 @@
       window.showToast?.(ecoEnabled ? "GPU Eco Mode enabled ✓" : "GPU Eco Mode disabled");
     });
 
+    // Automatic & Manual App Update Checker (Windows Desktop App)
+    async function checkForAppUpdate(manual = false) {
+      const isLocalDesktop = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+      try {
+        const res = await fetch(`/api/version${manual ? "?force=1" : ""}`);
+        const info = await res.json();
+        const verEl = document.getElementById("settings-app-version");
+        const isVi = (localStorage.getItem("haefm_lang") || "en") === "vi";
+        if (verEl && info.current) {
+          verEl.textContent = isVi
+            ? `Phiên bản hiện tại: v${info.current} (Mới nhất: v${info.latest || info.current})`
+            : `Current version: v${info.current} (Latest: v${info.latest || info.current})`;
+        }
+        if (info.hasUpdate && (isLocalDesktop || manual)) {
+          const banner = document.getElementById("update-banner");
+          const titleEl = document.getElementById("update-banner-title");
+          const subEl = document.getElementById("update-banner-sub");
+          const nowBtn = document.getElementById("btn-update-now");
+          if (titleEl) {
+            titleEl.textContent = isVi
+              ? `✨ Đã có bản cập nhật mới haeFM v${info.latest}!`
+              : `✨ haeFM v${info.latest} update is available!`;
+          }
+          if (subEl) {
+            subEl.textContent = isVi
+              ? `Bạn đang dùng bản cũ v${info.current}. Tải bản mới để nhận tối ưu & tính năng mới nhất.`
+              : `You're on v${info.current}. Download the latest version for new features & fixes.`;
+          }
+          if (nowBtn) nowBtn.textContent = isVi ? "Cập nhật ngay" : "Update Now";
+          banner?.classList.remove("hidden");
+          if (window.lucide) lucide.createIcons();
+        } else if (manual) {
+          window.showToast?.(isVi
+            ? `Bạn đang dùng phiên bản mới nhất (v${info.current}) ✓`
+            : `You're already on the latest version (v${info.current}) ✓`);
+        }
+      } catch (_) {
+        if (manual) window.showToast?.("Could not check for updates right now.");
+      }
+    }
+
+    document.getElementById("btn-update-now")?.addEventListener("click", async () => {
+      const isVi = (localStorage.getItem("haefm_lang") || "en") === "vi";
+      const isLocalDesktop = ["127.0.0.1", "localhost"].includes(window.location.hostname);
+      if (isLocalDesktop) {
+        try {
+          await fetch("/api/open-update", { method: "POST" });
+          window.showToast?.(isVi
+            ? "Đang mở trình duyệt tải bản mới... Tải xong hãy tắt app cũ và mở file mới!"
+            : "Downloading latest update in your browser... Close this app and run the new .exe!");
+        } catch (_) {
+          window.open("/download/windows", "_blank");
+        }
+      } else {
+        window.open("/download/windows", "_blank");
+      }
+      document.getElementById("update-banner")?.classList.add("hidden");
+    });
+
+    document.getElementById("btn-update-dismiss")?.addEventListener("click", () => {
+      document.getElementById("update-banner")?.classList.add("hidden");
+    });
+
+    document.getElementById("btn-check-updates")?.addEventListener("click", () => {
+      checkForAppUpdate(true);
+    });
+
+    // Auto-check 2.5s after launch & every 2 hours on desktop app
+    setTimeout(() => checkForAppUpdate(false), 2500);
+    setInterval(() => checkForAppUpdate(false), 2 * 60 * 60 * 1000);
+
     // Live FM Radio chips & search
     document.querySelectorAll("#radio-tag-chips .vibe-chip").forEach((chip) => {
       chip.onclick = () => {

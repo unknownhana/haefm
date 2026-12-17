@@ -22,7 +22,7 @@
     rel="stylesheet"
   />
   <script src="https://unpkg.com/lucide@latest"></script>
-  <link rel="stylesheet" href="/style.css?v=20" />
+  <link rel="stylesheet" href="/style.css?v=21" />
 </head>
 <body>
   <!-- ================= MULTI-LAYER CUSTOMIZABLE BACKGROUND ================= -->
@@ -565,6 +565,13 @@
               <button id="btn-eco-mode-toggle" class="pill-btn">Eco Mode: OFF</button>
             </div>
             <div class="settings-card" style="margin-top:14px">
+              <div class="settings-card-title">haeFM Desktop Updates</div>
+              <p id="settings-app-version" class="settings-help" style="margin-bottom:10px">
+                Current version: v1.0.5
+              </p>
+              <button id="btn-check-updates" class="pill-btn">Check for Updates</button>
+            </div>
+            <div class="settings-card" style="margin-top:14px">
               <h3><i data-lucide="keyboard"></i> Keyboard Shortcuts</h3>
               <div class="shortcuts-grid">
                 <div><kbd>Space</kbd> Play / Pause</div>
@@ -984,6 +991,18 @@
   <!-- Hidden HTML5 Audio Element for Audius & Local MP3 -->
   <audio id="html5-audio" crossorigin="anonymous"></audio>
 
+  <!-- App Update Notification Banner (Windows Desktop App) -->
+  <div id="update-banner" class="update-banner hidden">
+    <div class="update-banner-text">
+      <strong id="update-banner-title">New haeFM update available!</strong>
+      <span id="update-banner-sub"></span>
+    </div>
+    <div class="update-banner-actions">
+      <button id="btn-update-now" class="pill-btn accent-btn">Update Now</button>
+      <button id="btn-update-dismiss" class="icon-btn-sm" title="Later"><i data-lucide="x"></i></button>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden"></div>
 
@@ -996,6 +1015,6 @@
   <script src="/visualizer.js?v=20"></script>
   <script src="/studio.js?v=20"></script>
   <script src="/auth.js?v=10"></script>
-  <script src="/app.js?v=24"></script>
+  <script src="/app.js?v=25"></script>
 </body>
 </html>

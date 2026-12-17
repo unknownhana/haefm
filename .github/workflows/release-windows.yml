@@ -26,6 +26,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install pywebview pyinstaller
 
+      - name: Stamp release version into server.py
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart('v', 'V')
+          (Get-Content server.py) -replace 'APP_VERSION = "[^"]+"', "APP_VERSION = `"$ver`"" | Set-Content server.py -Encoding UTF8
+
       - name: Build standalone haeFM-Windows.exe
         run: |
           python -m PyInstaller --noconfirm --onefile --windowed `
