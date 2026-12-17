@@ -660,6 +660,9 @@ body.zen-active #player-bar {
 }
 
 .vibe-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 7px 13px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -670,6 +673,12 @@ body.zen-active #player-bar {
   font-weight: 500;
   cursor: pointer;
   transition: all 0.2s ease;
+}
+
+.vibe-chip svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
 }
 
 .vibe-chip:hover, .vibe-chip.active {
@@ -1371,6 +1380,10 @@ body.zen-active #player-bar {
 }
 
 .chip-grid button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   padding: 8px 10px;
   border-radius: 10px;
   border: 1px solid var(--border-glass);
@@ -1381,6 +1394,12 @@ body.zen-active #player-bar {
   font-weight: 600;
   cursor: pointer;
   transition: all 0.18s ease;
+}
+
+.chip-grid button svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
 }
 
 .chip-grid button.active, .chip-grid button:hover {

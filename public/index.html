@@ -22,7 +22,7 @@
     rel="stylesheet"
   />
   <script src="https://unpkg.com/lucide@latest"></script>
-  <link rel="stylesheet" href="/style.css?v=13" />
+  <link rel="stylesheet" href="/style.css?v=14" />
 </head>
 <body>
   <!-- ================= MULTI-LAYER CUSTOMIZABLE BACKGROUND ================= -->
@@ -189,13 +189,13 @@
           </div>
 
           <div class="home-sub-chips" id="radio-tag-chips" style="margin-bottom:16px">
-            <button class="vibe-chip active" data-radio-tag="vn">🇻🇳 Vietnam</button>
-            <button class="vibe-chip" data-radio-tag="lofi">🌙 Lofi 24/7</button>
-            <button class="vibe-chip" data-radio-tag="chill">☁️ Chill</button>
-            <button class="vibe-chip" data-radio-tag="anime">🌸 Anime / J-Pop</button>
-            <button class="vibe-chip" data-radio-tag="kpop">🇰🇷 K-Pop</button>
-            <button class="vibe-chip" data-radio-tag="jazz">🎹 Piano &amp; Jazz</button>
-            <button class="vibe-chip" data-radio-tag="pop">🎧 Pop Hits</button>
+            <button class="vibe-chip active" data-radio-tag="vn"><i data-lucide="globe"></i> Vietnam</button>
+            <button class="vibe-chip" data-radio-tag="lofi"><i data-lucide="moon"></i> Lofi 24/7</button>
+            <button class="vibe-chip" data-radio-tag="chill"><i data-lucide="cloud"></i> Chill</button>
+            <button class="vibe-chip" data-radio-tag="anime"><i data-lucide="flower-2"></i> Anime / J-Pop</button>
+            <button class="vibe-chip" data-radio-tag="kpop"><i data-lucide="sparkles"></i> K-Pop</button>
+            <button class="vibe-chip" data-radio-tag="jazz"><i data-lucide="music"></i> Piano &amp; Jazz</button>
+            <button class="vibe-chip" data-radio-tag="pop"><i data-lucide="headphones"></i> Pop Hits</button>
           </div>
 
           <div id="radio-stations-list" class="track-list"></div>
@@ -404,12 +404,12 @@
                 <h3><i data-lucide="cloud-rain"></i> <span data-i18n="effects_title">Ambient Effects</span></h3>
                 <p class="settings-desc" data-i18n="effects_desc">Add atmosphere with rain, snow, fireflies, stars, or glowing bokeh.</p>
                 <div class="chip-grid" id="settings-effect-selector">
-                  <button data-effect="none" data-i18n="eff_none">Off</button>
-                  <button data-effect="rain" data-i18n="eff_rain">🌧️ Rain</button>
-                  <button data-effect="snow" data-i18n="eff_snow">❄️ Snow</button>
-                  <button data-effect="fireflies" class="active" data-i18n="eff_fireflies">✨ Fireflies</button>
-                  <button data-effect="stars" data-i18n="eff_stars">🌌 Starfield</button>
-                  <button data-effect="bokeh" data-i18n="eff_bokeh">🫧 Bokeh</button>
+                  <button data-effect="none"><i data-lucide="ban"></i><span data-i18n="eff_none">Off</span></button>
+                  <button data-effect="rain"><i data-lucide="cloud-rain"></i><span data-i18n="eff_rain">Rain</span></button>
+                  <button data-effect="snow"><i data-lucide="snowflake"></i><span data-i18n="eff_snow">Snow</span></button>
+                  <button data-effect="fireflies" class="active"><i data-lucide="sparkles"></i><span data-i18n="eff_fireflies">Fireflies</span></button>
+                  <button data-effect="stars"><i data-lucide="star"></i><span data-i18n="eff_stars">Starfield</span></button>
+                  <button data-effect="bokeh"><i data-lucide="sun"></i><span data-i18n="eff_bokeh">Bokeh</span></button>
                 </div>
                 <div class="slider-group">
                   <div class="slider-head"><span data-i18n="eff_intensity">Effect Density</span><span data-bind-label="effectIntensity">60%</span></div>
@@ -421,11 +421,11 @@
                 <h3><i data-lucide="activity"></i> <span data-i18n="vis_title">Audio Visualizer</span></h3>
                 <p class="settings-desc" data-i18n="vis_desc">Choose your background visualizer style (real FFT for Audius &amp; Local MP3).</p>
                 <div class="chip-grid" id="settings-vis-selector">
-                  <button data-vis="none" data-i18n="eff_none">Off</button>
-                  <button data-vis="bars" class="active" data-i18n="vis_bars">📊 Bars</button>
-                  <button data-vis="wave" data-i18n="vis_wave">〰️ Smooth Wave</button>
-                  <button data-vis="ring" data-i18n="vis_ring">⭕ Halo Ring</button>
-                  <button data-vis="mirror" data-i18n="vis_mirror">🪩 Mirror</button>
+                  <button data-vis="none"><i data-lucide="ban"></i><span data-i18n="eff_none">Off</span></button>
+                  <button data-vis="bars" class="active"><i data-lucide="bar-chart-2"></i><span data-i18n="vis_bars">Glow Bars</span></button>
+                  <button data-vis="wave"><i data-lucide="waves"></i><span data-i18n="vis_wave">Aurora Silk</span></button>
+                  <button data-vis="ring"><i data-lucide="disc-3"></i><span data-i18n="vis_ring">Halo Pulse</span></button>
+                  <button data-vis="mirror"><i data-lucide="circle-dot"></i><span data-i18n="vis_mirror">Bubble Mirror</span></button>
                 </div>
                 <div class="slider-group">
                   <div class="slider-head"><span data-i18n="vis_opacity">Visualizer Intensity</span><span data-bind-label="visOpacity">75%</span></div>
@@ -572,23 +572,23 @@
         <div class="studio-section">
           <div class="studio-label" data-i18n="effects_title">Ambient Effects</div>
           <div class="chip-grid" id="effect-selector">
-            <button data-effect="none" data-i18n="eff_none">Off</button>
-            <button data-effect="rain" data-i18n="eff_rain">🌧️ Rain</button>
-            <button data-effect="snow" data-i18n="eff_snow">❄️ Snow</button>
-            <button data-effect="fireflies" class="active" data-i18n="eff_fireflies">✨ Fireflies</button>
-            <button data-effect="stars" data-i18n="eff_stars">🌌 Starfield</button>
-            <button data-effect="bokeh" data-i18n="eff_bokeh">🫧 Bokeh</button>
+            <button data-effect="none"><i data-lucide="ban"></i><span data-i18n="eff_none">Off</span></button>
+            <button data-effect="rain"><i data-lucide="cloud-rain"></i><span data-i18n="eff_rain">Rain</span></button>
+            <button data-effect="snow"><i data-lucide="snowflake"></i><span data-i18n="eff_snow">Snow</span></button>
+            <button data-effect="fireflies" class="active"><i data-lucide="sparkles"></i><span data-i18n="eff_fireflies">Fireflies</span></button>
+            <button data-effect="stars"><i data-lucide="star"></i><span data-i18n="eff_stars">Starfield</span></button>
+            <button data-effect="bokeh"><i data-lucide="sun"></i><span data-i18n="eff_bokeh">Bokeh</span></button>
           </div>
         </div>
 
         <div class="studio-section">
           <div class="studio-label" data-i18n="vis_title">Audio Visualizer</div>
           <div class="chip-grid" id="visualizer-selector">
-            <button data-vis="none" data-i18n="eff_none">Off</button>
-            <button data-vis="bars" class="active" data-i18n="vis_bars">📊 Bars</button>
-            <button data-vis="wave" data-i18n="vis_wave">〰️ Smooth Wave</button>
-            <button data-vis="ring" data-i18n="vis_ring">⭕ Halo Ring</button>
-            <button data-vis="mirror" data-i18n="vis_mirror">🪩 Mirror</button>
+            <button data-vis="none"><i data-lucide="ban"></i><span data-i18n="eff_none">Off</span></button>
+            <button data-vis="bars" class="active"><i data-lucide="bar-chart-2"></i><span data-i18n="vis_bars">Glow Bars</span></button>
+            <button data-vis="wave"><i data-lucide="waves"></i><span data-i18n="vis_wave">Aurora Silk</span></button>
+            <button data-vis="ring"><i data-lucide="disc-3"></i><span data-i18n="vis_ring">Halo Pulse</span></button>
+            <button data-vis="mirror"><i data-lucide="circle-dot"></i><span data-i18n="vis_mirror">Bubble Mirror</span></button>
           </div>
         </div>
 
@@ -864,11 +864,11 @@
   <script src="https://www.youtube.com/iframe_api"></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/i18n.js?v=14"></script>
+  <script src="/i18n.js?v=15"></script>
   <script src="/effects.js?v=9"></script>
   <script src="/visualizer.js?v=10"></script>
   <script src="/studio.js?v=10"></script>
   <script src="/auth.js?v=10"></script>
-  <script src="/app.js?v=15"></script>
+  <script src="/app.js?v=16"></script>
 </body>
 </html>

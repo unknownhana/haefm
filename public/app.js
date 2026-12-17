@@ -767,7 +767,7 @@
                 : t.source === "radio"
                 ? "● LIVE FM"
                 : t.source === "cloud"
-                ? "☁️ Cloud"
+                ? "Cloud"
                 : t.source === "audius"
                 ? "Audius • FFT"
                 : t.source === "itunes_pending"
@@ -915,7 +915,7 @@
       window.showToast("Đã bỏ khỏi Bài hát yêu thích");
     } else {
       likedTracks.unshift(track);
-      window.showToast("Đã thêm vào Bài hát yêu thích ❤️");
+      window.showToast("Đã thêm vào Bài hát yêu thích");
     }
     saveJSON(LIKED_KEY, likedTracks);
     updateLikedUI();
