@@ -349,6 +349,7 @@ window.AuraStudio = (() => {
     bgMesh.classList.toggle("active", state.bgMode === "mesh");
     bgImage.classList.toggle("active", state.bgMode === "image");
     bgVideo.classList.toggle("active", state.bgMode === "video");
+    document.body.classList.toggle("video-bg-active", state.bgMode === "video");
 
     // Only apply CSS blur filter & overscan when bgBlur > 0 so wallpapers stay razor-sharp at 0px
     const hasBlur = Number(state.bgBlur) > 0;
@@ -361,9 +362,14 @@ window.AuraStudio = (() => {
       bgImage.style.backgroundImage = `url("${url}")`;
       bgVideo.pause();
     } else if (state.bgMode === "video" && state.bgUrl) {
-      if (bgVideo.src !== state.bgUrl) {
-        bgVideo.src = state.bgUrl;
-        bgVideo.play().catch(() => {});
+      // Match video resolution to screen: 1080p HD on Full HD laptops (4x less GPU decode, identical sharpness), 4K on 2K/4K displays
+      const isHiResDisplay = (window.screen?.width || 1920) >= 2400;
+      const effectiveUrl = !isHiResDisplay && state.bgUrl.includes("motionbgs.com/dl/4k/")
+        ? state.bgUrl.replace("motionbgs.com/dl/4k/", "motionbgs.com/dl/hd/")
+        : state.bgUrl;
+      if (bgVideo.src !== effectiveUrl) {
+        bgVideo.src = effectiveUrl;
+        if (!document.hidden && document.hasFocus()) bgVideo.play().catch(() => {});
       }
     } else {
       bgVideo.pause();
@@ -654,16 +660,18 @@ window.AuraStudio = (() => {
         grid.querySelectorAll(".live-wp-card").forEach((card) => {
           card.onclick = () => {
             const v = vids[Number(card.dataset.wpIdx)];
+            const isHiResDisplay = (window.screen?.width || 1920) >= 2400;
+            const chosenUrl = !isHiResDisplay && v.fallbackUrl ? v.fallbackUrl : v.url;
             const bgVid = document.getElementById("bg-video");
-            if (bgVid && v.fallbackUrl && v.fallbackUrl !== v.url) {
+            if (bgVid && v.fallbackUrl && v.fallbackUrl !== chosenUrl) {
               bgVid.onerror = () => {
                 bgVid.onerror = null;
                 applyTheme({ bgMode: "video", bgUrl: v.fallbackUrl });
               };
             }
-            applyTheme({ bgMode: "video", bgUrl: v.url });
+            applyTheme({ bgMode: "video", bgUrl: chosenUrl });
             autoExtractAccentFromUrl(v.thumb);
-            window.showToast?.(`Applied ${v.quality || "HD"} Live Wallpaper & synced color ✓`);
+            window.showToast?.(`Applied ${isHiResDisplay ? (v.quality || "HD") : "1080p HD"} Live Wallpaper & synced color ✓`);
           };
         });
       } catch {
@@ -708,6 +716,23 @@ window.AuraStudio = (() => {
     document.querySelectorAll("#visualizer-selector button, #settings-vis-selector button").forEach((btn) => {
       btn.onclick = () => applyTheme({ visualizer: btn.dataset.vis });
     });
+
+    // GPU Auto-Sleep when window is minimized or user switches to another app/game (music keeps playing at ~0% GPU!)
+    function syncWindowGpuActivity(isActive) {
+      document.body.classList.toggle("window-inactive", !isActive);
+      window.AuraEffects?.setActive(isActive);
+      window.AuraVisualizer?.setActive(isActive);
+      const bgVideo = document.getElementById("bg-video");
+      if (bgVideo && state.bgMode === "video") {
+        if (isActive) bgVideo.play().catch(() => {});
+        else bgVideo.pause();
+      }
+    }
+    document.addEventListener("visibilitychange", () => {
+      syncWindowGpuActivity(!document.hidden && document.hasFocus());
+    });
+    window.addEventListener("blur", () => syncWindowGpuActivity(false));
+    window.addEventListener("focus", () => syncWindowGpuActivity(!document.hidden));
 
     // Sliders (null-safe for simplified Studio panel)
     const bindSlider = (id, key) => {

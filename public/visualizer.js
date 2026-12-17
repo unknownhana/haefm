@@ -1,7 +1,7 @@
-// Real-time Web Audio API + Cozy 2D Generative Audio Visualizer (HiDPI)
+// Real-time Web Audio API + Cozy 2D Generative Audio Visualizer (GPU-Optimized, Zero shadowBlur)
 window.AuraVisualizer = (() => {
   const canvas = document.getElementById("visualizer-canvas");
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { alpha: true });
 
   let width = 0;
   let height = 0;
@@ -16,6 +16,11 @@ window.AuraVisualizer = (() => {
   };
   let isPlaying = false;
   let useRealAudio = false;
+  let ecoMode = false;
+  let windowActive = true;
+  let rafId = 0;
+  let lastFrameTime = 0;
+  let idleFramesLeft = 0;
 
   let audioCtx = null;
   let analyser = null;
@@ -41,12 +46,12 @@ window.AuraVisualizer = (() => {
     if (midFilter) midFilter.gain.value = g.mid;
     if (trebleFilter) trebleFilter.gain.value = g.treble;
   }
+
   let simData = new Float32Array(64);
   let peaks = new Float32Array(64);
   let t = 0;
   let smoothBass = 0;
 
-  // Cute ambient particles for Halo Pulse & Bubble Mirror
   const ringSparks = [];
   const bubbles = [];
 
@@ -92,7 +97,6 @@ window.AuraVisualizer = (() => {
     const parts = (rgbStr || "30, 215, 96").split(",").map((n) => Math.max(0, Math.min(255, Number(n.trim()) || 0)));
     const [r, g, b] = parts.length === 3 ? parts : [30, 215, 96];
     const [h, s, l] = rgbToHsl(r, g, b);
-    // For monochrome/white accents, give a dreamy pearl-lavender secondary tint
     const secondary = s < 0.12
       ? [186, 215, 255]
       : hslToRgb(h + 0.09, Math.min(0.95, s + 0.08), Math.min(0.78, l + 0.08));
@@ -107,12 +111,17 @@ window.AuraVisualizer = (() => {
   }
 
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Cap DPR at 1.25 (1.0 in Eco Mode) — visually sharp for soft glow waves, cuts GPU fill-rate by ~60%
+    dpr = ecoMode ? 1 : Math.min(window.devicePixelRatio || 1, 1.25);
     width = window.innerWidth;
     height = window.innerHeight;
     canvas.width = Math.floor(width * dpr);
     canvas.height = Math.floor(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (style !== "none" && windowActive) {
+      idleFramesLeft = Math.max(idleFramesLeft, 2);
+      ensureLoop();
+    }
   }
 
   function connectAudioElement(audioEl) {
@@ -156,19 +165,17 @@ window.AuraVisualizer = (() => {
     }
   }
 
-  function getSpectrum() {
+  function getSpectrum(dt) {
     const count = 64;
     if (useRealAudio && analyser && isPlaying) {
       analyser.getByteFrequencyData(dataArray);
       for (let i = 0; i < count; i++) {
-        // Slight perceptual curve so mids & highs dance nicely too
         const raw = dataArray[i] / 255;
         const shaped = Math.pow(raw, 0.92);
         simData[i] += (shaped - simData[i]) * 0.35;
       }
     } else {
-      // Musical multi-band beat-reactive spectrum for YouTube IFrame mode
-      t += isPlaying ? 0.068 : 0.012;
+      t += (isPlaying ? 0.068 : 0.012) * dt;
       const kick = isPlaying ? Math.pow(Math.max(0, Math.sin(t * 2.1)), 5) * 0.55 : 0;
       const snare = isPlaying ? Math.pow(Math.max(0, Math.sin(t * 1.05 + 1.5)), 6) * 0.35 : 0;
       const swell = isPlaying ? 0.5 + 0.5 * Math.sin(t * 0.42) : 0;
@@ -182,28 +189,27 @@ window.AuraVisualizer = (() => {
           const highBand = Math.exp(-Math.pow((norm - 0.78) * 3.0, 2)) * (0.14 + 0.24 * Math.abs(Math.cos(t * 2.05 - i * 0.45)));
           target = Math.min(1, bassBand + midBand + highBand);
         } else {
-          target = 0.035 + 0.022 * Math.sin(t * 1.2 + i * 0.28);
+          target = 0.03 + 0.015 * Math.sin(t * 1.2 + i * 0.28);
         }
-        simData[i] += (target - simData[i]) * 0.16;
+        simData[i] += (target - simData[i]) * Math.min(1, 0.18 * dt);
       }
     }
 
-    // Update smooth bass & peak-hold caps
     let bassSum = 0;
     for (let i = 0; i < 8; i++) bassSum += simData[i];
     const bassNow = bassSum / 8;
-    smoothBass += (bassNow - smoothBass) * 0.2;
+    smoothBass += (bassNow - smoothBass) * Math.min(1, 0.22 * dt);
 
     for (let i = 0; i < count; i++) {
       if (simData[i] >= peaks[i]) peaks[i] = simData[i];
-      else peaks[i] = Math.max(simData[i], peaks[i] - 0.0085);
+      else peaks[i] = Math.max(simData[i], peaks[i] - 0.0085 * dt);
     }
     return simData;
   }
 
-  // 1. GLOW BARS (Cozy AudioMotion-inspired rounded pills + floating peak dots + soft reflection)
+  // 1. GLOW BARS (Shared vertical gradient + fast 2-layer glow, ZERO ctx.shadowBlur!)
   function drawGlowBars(spec) {
-    const barCount = Math.min(52, Math.max(24, Math.floor(width / 26)));
+    const barCount = Math.min(48, Math.max(24, Math.floor(width / 28)));
     const totalW = Math.min(width * 0.92, barCount * 22);
     const startX = (width - totalW) / 2;
     const step = totalW / barCount;
@@ -211,9 +217,21 @@ window.AuraVisualizer = (() => {
     const baseY = height - 88;
     const maxH = Math.min(230, height * 0.28);
 
+    // Build shared vertical gradients ONCE per frame instead of 100+ times
+    const barGrad = ctx.createLinearGradient(0, baseY - maxH, 0, baseY);
+    barGrad.addColorStop(0, rgba(palette.pastel, 0.96));
+    barGrad.addColorStop(0.5, rgba(palette.primary, 0.88));
+    barGrad.addColorStop(1, rgba(palette.secondary, 0.22));
+
+    const refGrad = ctx.createLinearGradient(0, baseY + 4, 0, baseY + 4 + maxH * 0.32);
+    refGrad.addColorStop(0, rgba(palette.primary, 0.24));
+    refGrad.addColorStop(1, rgba(palette.primary, 0));
+
+    const glowFill = rgba(palette.primary, 0.22);
+    const peakFill = rgba(palette.pastel, 0.94);
+
     ctx.save();
     for (let i = 0; i < barCount; i++) {
-      // Mirror frequency subtly so edges stay balanced and pleasing
       const idx = Math.floor((Math.abs(i - (barCount - 1) / 2) / ((barCount - 1) / 2)) * 44);
       const v = spec[idx];
       const p = peaks[idx];
@@ -221,33 +239,27 @@ window.AuraVisualizer = (() => {
       const x = startX + i * step + (step - barW) / 2;
       const y = baseY - h;
 
-      // Main rounded glowing pill bar
-      const grad = ctx.createLinearGradient(x, y, x, baseY);
-      grad.addColorStop(0, rgba(palette.pastel, 0.95));
-      grad.addColorStop(0.45, rgba(palette.primary, 0.85));
-      grad.addColorStop(1, rgba(palette.secondary, 0.18));
+      // Fast outer soft halo (replaces expensive shadowBlur)
+      ctx.fillStyle = glowFill;
+      ctx.beginPath();
+      ctx.roundRect(x - 3, y - 3, barW + 6, h + 4, (barW + 6) / 2);
+      ctx.fill();
 
-      ctx.shadowColor = rgba(palette.primary, 0.45);
-      ctx.shadowBlur = 12;
-      ctx.fillStyle = grad;
+      // Main rounded glowing pill bar
+      ctx.fillStyle = barGrad;
       ctx.beginPath();
       ctx.roundRect(x, y, barW, h, barW / 2);
       ctx.fill();
 
-      // Cute floating peak-hold dot
+      // Floating peak-hold dot
       const peakY = baseY - Math.max(10, p * maxH) - 7;
-      ctx.shadowBlur = 10;
-      ctx.fillStyle = rgba(palette.pastel, 0.92);
+      ctx.fillStyle = peakFill;
       ctx.beginPath();
       ctx.arc(x + barW / 2, peakY, Math.max(2.2, barW * 0.34), 0, Math.PI * 2);
       ctx.fill();
 
       // Soft mirror reflection underneath
-      ctx.shadowBlur = 0;
       const refH = h * 0.32;
-      const refGrad = ctx.createLinearGradient(x, baseY + 4, x, baseY + 4 + refH);
-      refGrad.addColorStop(0, rgba(palette.primary, 0.24));
-      refGrad.addColorStop(1, rgba(palette.primary, 0));
       ctx.fillStyle = refGrad;
       ctx.beginPath();
       ctx.roundRect(x, baseY + 4, barW, refH, barW / 2);
@@ -256,7 +268,7 @@ window.AuraVisualizer = (() => {
     ctx.restore();
   }
 
-  // 2. AURORA SILK (Apple SiriWave-inspired 4-layer glowing 2D silk ribbons + shimmer dots)
+  // 2. AURORA SILK (2-pass additive glow strokes, ZERO shadowBlur)
   function drawAuroraSilk(spec) {
     const baseY = height * 0.72;
     const layers = [
@@ -269,26 +281,21 @@ window.AuraVisualizer = (() => {
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
 
-    const pts = 72;
+    const pts = ecoMode ? 44 : 60;
     layers.forEach((layer, li) => {
       const points = [];
       for (let i = 0; i <= pts; i++) {
         const u = i / pts;
         const x = u * width;
-        // Bell envelope so wave tapers gracefully at screen edges (like SiriWave)
         const env = Math.pow(Math.sin(u * Math.PI), 1.45);
         const specIdx = Math.min(63, Math.floor(Math.abs(u - 0.5) * 2 * 48));
         const energy = 0.12 + spec[specIdx] * 0.9 + smoothBass * 0.35;
         const waveY =
           Math.sin(u * Math.PI * 2 * layer.freq + t * layer.speed + layer.phase) *
-          layer.amp *
-          env *
-          energy;
+          layer.amp * env * energy;
         const subWave =
           Math.cos(u * Math.PI * 3.5 - t * (layer.speed * 0.7) + li) *
-          (layer.amp * 0.25) *
-          env *
-          energy;
+          (layer.amp * 0.25) * env * energy;
         points.push([x, baseY + waveY + subWave]);
       }
 
@@ -311,7 +318,7 @@ window.AuraVisualizer = (() => {
       ctx.fillStyle = fillGrad;
       ctx.fill();
 
-      // Glowing silk stroke
+      // 2-pass glowing silk stroke (wide soft aura + crisp core, zero shadowBlur)
       ctx.beginPath();
       ctx.moveTo(points[0][0], points[0][1]);
       for (let i = 1; i < points.length; i++) {
@@ -319,15 +326,15 @@ window.AuraVisualizer = (() => {
         const yc = (points[i - 1][1] + points[i][1]) / 2;
         ctx.quadraticCurveTo(points[i - 1][0], points[i - 1][1], xc, yc);
       }
-      ctx.shadowColor = rgba(layer.color, 0.75);
-      ctx.shadowBlur = 16;
+      ctx.strokeStyle = rgba(layer.color, layer.alpha * 0.35);
+      ctx.lineWidth = layer.width + 6;
+      ctx.stroke();
+
       ctx.strokeStyle = rgba(layer.color, Math.min(1, layer.alpha + 0.35));
       ctx.lineWidth = layer.width;
       ctx.stroke();
 
-      // Cute shimmering stardust dots along the top silk crest
       if (li === 2 && isPlaying) {
-        ctx.shadowBlur = 10;
         ctx.fillStyle = rgba(palette.pastel, 0.85);
         for (let i = 8; i < points.length - 8; i += 6) {
           const r = 1.6 + spec[i % 48] * 2.4;
@@ -341,13 +348,12 @@ window.AuraVisualizer = (() => {
     ctx.restore();
   }
 
-  // 3. HALO PULSE (Cute 2D NCS/Wave.js ring that hugs the spinning Vinyl in Flow Mode + stardust sparks)
+  // 3. HALO PULSE (Zero shadowBlur, additive radial glow)
   function drawHaloPulse(spec) {
     let cx = width / 2;
     let cy = height * 0.46;
     let baseR = Math.min(width, height) * 0.17;
 
-    // Dynamically lock onto the vinyl disc when Flow Mode (Zen Overlay) is active!
     const zenOverlay = document.getElementById("zen-overlay");
     const zenCover = document.getElementById("zen-cover");
     if (zenOverlay && !zenOverlay.classList.contains("hidden") && zenCover) {
@@ -364,7 +370,6 @@ window.AuraVisualizer = (() => {
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
 
-    // Soft breathing pastel aura behind ring
     const aura = ctx.createRadialGradient(cx, cy, baseR * 0.65, cx, cy, pulseR + 125);
     aura.addColorStop(0, rgba(palette.primary, 0.24 + smoothBass * 0.22));
     aura.addColorStop(0.55, rgba(palette.secondary, 0.1 + smoothBass * 0.12));
@@ -374,12 +379,10 @@ window.AuraVisualizer = (() => {
     ctx.arc(cx, cy, pulseR + 125, 0, Math.PI * 2);
     ctx.fill();
 
-    // Smooth organic closed aura spline ring
-    const segs = 64;
+    const segs = 56;
     const ringPts = [];
     for (let i = 0; i < segs; i++) {
       const angle = (i / segs) * Math.PI * 2 - Math.PI / 2;
-      // Symmetric around vertical axis for pleasing balance
       const sym = i < segs / 2 ? i : segs - i;
       const v = spec[Math.min(48, Math.floor((sym / (segs / 2)) * 42))];
       const r = pulseR + 8 + v * 68;
@@ -401,42 +404,36 @@ window.AuraVisualizer = (() => {
     ctx.closePath();
     ctx.fillStyle = rgba(palette.primary, 0.1);
     ctx.fill();
-    ctx.shadowColor = rgba(palette.pastel, 0.75);
-    ctx.shadowBlur = 14;
-    ctx.strokeStyle = rgba(palette.pastel, 0.72);
+    ctx.strokeStyle = rgba(palette.pastel, 0.26);
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    ctx.strokeStyle = rgba(palette.pastel, 0.78);
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    // Delicate rounded radial petals + glowing pearl tips
-    const petals = 60;
+    // Radial petals using a single radial gradient
+    const petalGrad = ctx.createRadialGradient(cx, cy, pulseR, cx, cy, pulseR + 82);
+    petalGrad.addColorStop(0, rgba(palette.secondary, 0.4));
+    petalGrad.addColorStop(0.55, rgba(palette.primary, 0.88));
+    petalGrad.addColorStop(1, rgba(palette.pastel, 0.98));
+
+    const petals = 56;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = petalGrad;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
     for (let i = 0; i < petals; i++) {
       const angle = (i / petals) * Math.PI * 2 - Math.PI / 2;
       const sym = i < petals / 2 ? i : petals - i;
       const v = spec[Math.min(48, Math.floor((sym / (petals / 2)) * 44))];
       const barLen = 6 + v * 74;
-      const x1 = cx + Math.cos(angle) * (pulseR + 2);
-      const y1 = cy + Math.sin(angle) * (pulseR + 2);
-      const x2 = cx + Math.cos(angle) * (pulseR + 2 + barLen);
-      const y2 = cy + Math.sin(angle) * (pulseR + 2 + barLen);
-
-      const grad = ctx.createLinearGradient(x1, y1, x2, y2);
-      grad.addColorStop(0, rgba(palette.secondary, 0.35));
-      grad.addColorStop(0.6, rgba(palette.primary, 0.85));
-      grad.addColorStop(1, rgba(palette.pastel, 0.98));
-
-      ctx.shadowColor = rgba(palette.primary, 0.55);
-      ctx.shadowBlur = 8;
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = 3.5;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
+      const ca = Math.cos(angle), sa = Math.sin(angle);
+      ctx.moveTo(cx + ca * (pulseR + 2), cy + sa * (pulseR + 2));
+      ctx.lineTo(cx + ca * (pulseR + 2 + barLen), cy + sa * (pulseR + 2 + barLen));
     }
+    ctx.stroke();
 
-    // Spawn cute floating stardust sparks on bass beats
-    if (isPlaying && smoothBass > 0.24 && ringSparks.length < 48 && Math.random() < 0.45) {
+    if (isPlaying && smoothBass > 0.24 && ringSparks.length < 36 && Math.random() < 0.4) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 0.7 + Math.random() * 1.4 + smoothBass * 1.6;
       ringSparks.push({
@@ -446,7 +443,7 @@ window.AuraVisualizer = (() => {
         vy: Math.sin(ang) * spd,
         r: 1.5 + Math.random() * 2.5,
         life: 1,
-        decay: 0.012 + Math.random() * 0.014,
+        decay: 0.015 + Math.random() * 0.015,
         color: Math.random() > 0.4 ? palette.pastel : palette.secondary,
       });
     }
@@ -460,8 +457,6 @@ window.AuraVisualizer = (() => {
         ringSparks.splice(i, 1);
         continue;
       }
-      ctx.shadowColor = rgba(s.color, 0.8);
-      ctx.shadowBlur = 8;
       ctx.fillStyle = rgba(s.color, s.life * 0.9);
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r * s.life, 0, Math.PI * 2);
@@ -471,9 +466,9 @@ window.AuraVisualizer = (() => {
     ctx.restore();
   }
 
-  // 4. BUBBLE MIRROR (Cute symmetric glowing pills + dreamy floating music bubbles)
+  // 4. BUBBLE MIRROR (Shared gradient + zero shadowBlur)
   function drawBubbleMirror(spec) {
-    const half = 26;
+    const half = 24;
     const midX = width / 2;
     const midY = height * 0.7;
     const span = Math.min(width * 0.44, 520);
@@ -483,7 +478,6 @@ window.AuraVisualizer = (() => {
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
 
-    // Soft center horizon glow line
     const lineGrad = ctx.createLinearGradient(midX - span, midY, midX + span, midY);
     lineGrad.addColorStop(0, rgba(palette.primary, 0));
     lineGrad.addColorStop(0.5, rgba(palette.pastel, 0.45));
@@ -495,28 +489,32 @@ window.AuraVisualizer = (() => {
     ctx.lineTo(midX + span, midY);
     ctx.stroke();
 
+    const grad = ctx.createLinearGradient(0, midY - 75, 0, midY + 75);
+    grad.addColorStop(0, rgba(palette.pastel, 0.92));
+    grad.addColorStop(0.5, rgba(palette.primary, 0.84));
+    grad.addColorStop(1, rgba(palette.secondary, 0.86));
+    const haloFill = rgba(palette.primary, 0.22);
+
     for (let i = 0; i < half; i++) {
       const v = spec[Math.floor((i / half) * 44)];
       const h = Math.max(8, v * 150);
-      const grad = ctx.createLinearGradient(0, midY - h / 2, 0, midY + h / 2);
-      grad.addColorStop(0, rgba(palette.pastel, 0.92));
-      grad.addColorStop(0.5, rgba(palette.primary, 0.82));
-      grad.addColorStop(1, rgba(palette.secondary, 0.85));
-
-      ctx.shadowColor = rgba(palette.primary, 0.45);
-      ctx.shadowBlur = 10;
-      ctx.fillStyle = grad;
-
       const xRight = midX + i * step + (step - barW) / 2;
       const xLeft = midX - (i + 1) * step + (step - barW) / 2;
+
+      ctx.fillStyle = haloFill;
+      ctx.beginPath();
+      ctx.roundRect(xRight - 2.5, midY - h / 2 - 2, barW + 5, h + 4, (barW + 5) / 2);
+      ctx.roundRect(xLeft - 2.5, midY - h / 2 - 2, barW + 5, h + 4, (barW + 5) / 2);
+      ctx.fill();
+
+      ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.roundRect(xRight, midY - h / 2, barW, h, barW / 2);
       ctx.roundRect(xLeft, midY - h / 2, barW, h, barW / 2);
       ctx.fill();
     }
 
-    // Spawn cute translucent music bubbles rising softly from the bars
-    if (isPlaying && bubbles.length < 32 && Math.random() < 0.22 + smoothBass * 0.35) {
+    if (isPlaying && bubbles.length < 24 && Math.random() < 0.2 + smoothBass * 0.3) {
       const offset = (Math.random() * 2 - 1) * span * 0.9;
       bubbles.push({
         x: midX + offset,
@@ -526,7 +524,7 @@ window.AuraVisualizer = (() => {
         phase: Math.random() * Math.PI * 2,
         r: 4 + Math.random() * 9 + smoothBass * 5,
         life: 1,
-        decay: 0.006 + Math.random() * 0.007,
+        decay: 0.008 + Math.random() * 0.007,
         color: Math.random() > 0.5 ? palette.pastel : palette.secondary,
       });
     }
@@ -540,8 +538,6 @@ window.AuraVisualizer = (() => {
         bubbles.splice(i, 1);
         continue;
       }
-      ctx.shadowBlur = 8;
-      ctx.shadowColor = rgba(b.color, 0.45);
       ctx.fillStyle = rgba(b.color, b.life * 0.22);
       ctx.strokeStyle = rgba(b.color, b.life * 0.72);
       ctx.lineWidth = 1.4;
@@ -550,7 +546,6 @@ window.AuraVisualizer = (() => {
       ctx.fill();
       ctx.stroke();
 
-      // Cute tiny specular highlight dot inside bubble
       ctx.fillStyle = `rgba(255, 255, 255, ${b.life * 0.75})`;
       ctx.beginPath();
       ctx.arc(b.x - b.r * 0.32, b.y - b.r * 0.32, Math.max(1.1, b.r * 0.2), 0, Math.PI * 2);
@@ -560,33 +555,75 @@ window.AuraVisualizer = (() => {
     ctx.restore();
   }
 
-  function draw() {
-    ctx.clearRect(0, 0, width, height);
-    if (style !== "none") {
-      const spec = getSpectrum();
-      ctx.save();
-      ctx.globalAlpha = opacity;
-
-      if (style === "bars") drawGlowBars(spec);
-      else if (style === "wave") drawAuroraSilk(spec);
-      else if (style === "ring") drawHaloPulse(spec);
-      else if (style === "mirror") drawBubbleMirror(spec);
-
-      ctx.restore();
+  function stopLoop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
     }
-    requestAnimationFrame(draw);
+  }
+
+  function shouldRun() {
+    if (!windowActive || style === "none") return false;
+    return isPlaying || idleFramesLeft > 0;
+  }
+
+  function ensureLoop() {
+    if (!shouldRun()) {
+      stopLoop();
+      return;
+    }
+    if (!rafId) {
+      lastFrameTime = 0;
+      rafId = requestAnimationFrame(draw);
+    }
+  }
+
+  function draw(now) {
+    if (!shouldRun()) {
+      rafId = 0;
+      return;
+    }
+    rafId = requestAnimationFrame(draw);
+
+    const frameInterval = ecoMode ? 42 : 27.5; // ~24fps in Eco, ~36fps normal
+    if (lastFrameTime && now - lastFrameTime < frameInterval) return;
+    const dt = lastFrameTime ? Math.min(2.5, (now - lastFrameTime) / 16.67) : 1;
+    lastFrameTime = now;
+
+    ctx.clearRect(0, 0, width, height);
+    const spec = getSpectrum(dt);
+    ctx.save();
+    ctx.globalAlpha = opacity;
+
+    if (style === "bars") drawGlowBars(spec);
+    else if (style === "wave") drawAuroraSilk(spec);
+    else if (style === "ring") drawHaloPulse(spec);
+    else if (style === "mirror") drawBubbleMirror(spec);
+
+    ctx.restore();
+
+    if (!isPlaying && idleFramesLeft > 0) {
+      idleFramesLeft--;
+      if (idleFramesLeft <= 0) stopLoop();
+    }
   }
 
   window.addEventListener("resize", resize);
   updatePalette(accentRGB);
   resize();
-  draw();
 
   return {
     connectAudioElement,
     resumeAudioContext,
     setStyle(s) {
       style = s || "none";
+      if (style === "none") {
+        ctx.clearRect(0, 0, width, height);
+        stopLoop();
+      } else {
+        idleFramesLeft = 24;
+        ensureLoop();
+      }
     },
     setOpacity(val) {
       opacity = Math.max(0.05, Math.min(1, Number(val) / 100));
@@ -594,10 +631,31 @@ window.AuraVisualizer = (() => {
     setAccentRGB(rgb) {
       accentRGB = rgb || "30, 215, 96";
       updatePalette(accentRGB);
+      if (style !== "none" && !isPlaying) {
+        idleFramesLeft = Math.max(idleFramesLeft, 2);
+        ensureLoop();
+      }
     },
     setPlaybackState(playing, isRealAudioSource) {
+      const wasPlaying = isPlaying;
       isPlaying = Boolean(playing);
       useRealAudio = Boolean(isRealAudioSource);
+      if (isPlaying) {
+        ensureLoop();
+      } else if (wasPlaying) {
+        // Smoothly settle bars to rest for ~0.8s, then stop RAF completely (0% GPU while paused!)
+        idleFramesLeft = 28;
+        ensureLoop();
+      }
+    },
+    setEcoMode(enabled) {
+      ecoMode = Boolean(enabled);
+      resize();
+    },
+    setActive(isActive) {
+      windowActive = Boolean(isActive);
+      if (windowActive && style !== "none" && !isPlaying) idleFramesLeft = 2;
+      ensureLoop();
     },
     setEQPreset(preset) {
       applyEqGains(preset);

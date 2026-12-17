@@ -22,7 +22,7 @@
     rel="stylesheet"
   />
   <script src="https://unpkg.com/lucide@latest"></script>
-  <link rel="stylesheet" href="/style.css?v=19" />
+  <link rel="stylesheet" href="/style.css?v=20" />
 </head>
 <body>
   <!-- ================= MULTI-LAYER CUSTOMIZABLE BACKGROUND ================= -->
@@ -553,9 +553,16 @@
                 Create a free Discord app named "haeFM" at discord.com/developers/applications and paste its Application ID here to display "Listening to haeFM" on your Discord profile.
               </p>
               <div class="studio-row">
-                <input id="discord-client-id-input" type="text" class="studio-input" placeholder="Discord Application ID (e.g. 1345...)" />
+                <input id="discord-client-id-input" type="text" class="studio-input" placeholder="Discord Application ID (optional override)" />
                 <button id="btn-save-discord-id" class="pill-btn accent-btn">Save</button>
               </div>
+            </div>
+            <div class="settings-card" style="margin-top:14px">
+              <div class="settings-card-title">GPU Eco Mode (Low Power)</div>
+              <p class="settings-help" style="margin-bottom:10px">
+                Reduces canvas FPS and disables live glass blur for ultra-low GPU usage while gaming or working on laptops.
+              </p>
+              <button id="btn-eco-mode-toggle" class="pill-btn">Eco Mode: OFF</button>
             </div>
             <div class="settings-card" style="margin-top:14px">
               <h3><i data-lucide="keyboard"></i> Keyboard Shortcuts</h3>
@@ -985,10 +992,10 @@
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/i18n.js?v=21"></script>
-  <script src="/effects.js?v=9"></script>
-  <script src="/visualizer.js?v=19"></script>
-  <script src="/studio.js?v=19"></script>
+  <script src="/effects.js?v=10"></script>
+  <script src="/visualizer.js?v=20"></script>
+  <script src="/studio.js?v=20"></script>
   <script src="/auth.js?v=10"></script>
-  <script src="/app.js?v=23"></script>
+  <script src="/app.js?v=24"></script>
 </body>
 </html>

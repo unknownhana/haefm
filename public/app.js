@@ -170,6 +170,11 @@
           if (!currentTrack || currentTrack.source !== "youtube") return;
           if (e.data === window.YT.PlayerState.PLAYING) {
             setPlayingUI(true, false);
+            // Save GPU when MV box is hidden by requesting minimal video resolution (audio quality stays intact)
+            const stage = document.getElementById("yt-stage-wrapper");
+            if (stage?.classList.contains("collapsed")) {
+              try { ytPlayer.setPlaybackQuality?.("small"); } catch (_) {}
+            }
           } else if (e.data === window.YT.PlayerState.PAUSED) {
             setPlayingUI(false, false);
           } else if (e.data === window.YT.PlayerState.ENDED) {
@@ -1502,6 +1507,26 @@
       syncDiscordPresence(isPlaying || true, true);
     });
 
+    // GPU Eco Mode toggle (Settings)
+    const ecoBtn = document.getElementById("btn-eco-mode-toggle");
+    let ecoEnabled = localStorage.getItem("haefm_eco_mode_v1") === "1";
+    function applyEcoMode(on) {
+      ecoEnabled = Boolean(on);
+      localStorage.setItem("haefm_eco_mode_v1", ecoEnabled ? "1" : "0");
+      document.body.classList.toggle("eco-mode", ecoEnabled);
+      window.AuraEffects?.setEcoMode(ecoEnabled);
+      window.AuraVisualizer?.setEcoMode(ecoEnabled);
+      if (ecoBtn) {
+        ecoBtn.classList.toggle("accent-btn", ecoEnabled);
+        ecoBtn.textContent = ecoEnabled ? "Eco Mode: ON ✓" : "Eco Mode: OFF";
+      }
+    }
+    applyEcoMode(ecoEnabled);
+    ecoBtn?.addEventListener("click", () => {
+      applyEcoMode(!ecoEnabled);
+      window.showToast?.(ecoEnabled ? "GPU Eco Mode enabled ✓" : "GPU Eco Mode disabled");
+    });
+
     // Live FM Radio chips & search
     document.querySelectorAll("#radio-tag-chips .vibe-chip").forEach((chip) => {
       chip.onclick = () => {
@@ -1779,7 +1804,11 @@
     const toggleMv = () => {
       const stage = document.getElementById("yt-stage-wrapper");
       stage.classList.toggle("collapsed");
-      document.getElementById("btn-toggle-mv").classList.toggle("active", !stage.classList.contains("collapsed"));
+      const expanded = !stage.classList.contains("collapsed");
+      document.getElementById("btn-toggle-mv").classList.toggle("active", expanded);
+      if (ytReady && ytPlayer?.setPlaybackQuality) {
+        try { ytPlayer.setPlaybackQuality(expanded ? "hd720" : "small"); } catch (_) {}
+      }
     };
     document.getElementById("btn-toggle-mv").onclick = toggleMv;
     document.getElementById("btn-toggle-mv-size").onclick = toggleMv;

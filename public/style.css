@@ -69,36 +69,46 @@ html, body {
 .mesh-blob {
   position: absolute;
   border-radius: 50%;
-  filter: blur(95px);
-  opacity: 0.72;
+  opacity: 0.68;
   mix-blend-mode: screen;
+  will-change: transform;
   transition: background 1.4s ease;
 }
 
+#bg-mesh:not(.active) .mesh-blob,
+body.window-inactive .mesh-blob,
+body.eco-mode .mesh-blob {
+  animation-play-state: paused;
+}
+
+#bg-mesh:not(.active) .mesh-blob {
+  display: none;
+}
+
 .blob-1 {
-  width: 56vw;
-  height: 56vw;
-  top: -15%;
-  left: -10%;
-  background: radial-gradient(circle, var(--mesh-c1), transparent 70%);
+  width: 66vw;
+  height: 66vw;
+  top: -20%;
+  left: -15%;
+  background: radial-gradient(circle, var(--mesh-c1) 0%, transparent 66%);
   animation: floatBlob1 18s ease-in-out infinite alternate;
 }
 
 .blob-2 {
-  width: 52vw;
-  height: 52vw;
-  bottom: -20%;
-  right: -8%;
-  background: radial-gradient(circle, var(--mesh-c2), transparent 70%);
+  width: 62vw;
+  height: 62vw;
+  bottom: -24%;
+  right: -12%;
+  background: radial-gradient(circle, var(--mesh-c2) 0%, transparent 66%);
   animation: floatBlob2 22s ease-in-out infinite alternate;
 }
 
 .blob-3 {
-  width: 44vw;
-  height: 44vw;
-  top: 25%;
-  left: 35%;
-  background: radial-gradient(circle, var(--mesh-c3), transparent 70%);
+  width: 54vw;
+  height: 54vw;
+  top: 20%;
+  left: 30%;
+  background: radial-gradient(circle, var(--mesh-c3) 0%, transparent 66%);
   animation: floatBlob3 26s ease-in-out infinite alternate;
 }
 
@@ -155,11 +165,24 @@ html, body {
 /* ================= GLASS PANEL BASE ================= */
 .glass-panel {
   background: rgba(12, 16, 26, var(--glass-opacity));
-  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(135%);
   border: 1px solid var(--border-glass);
   border-radius: var(--radius);
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35);
+  contain: layout style;
+}
+
+/* When live MP4 video is playing behind glass, avoid real-time 60fps full-screen GPU backdrop blur */
+body.video-bg-active .glass-panel,
+body.eco-mode .glass-panel {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(11, 14, 23, clamp(0.68, calc(var(--glass-opacity) + 0.14), 0.88));
+}
+
+body.window-inactive .spinning {
+  animation-play-state: paused !important;
 }
 
 /* ================= APP SHELL GRID ================= */
