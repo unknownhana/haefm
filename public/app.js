@@ -36,6 +36,24 @@
   let hlsInstance = null;
   let radioStations = [];
   let radioLoaded = false;
+  let myWaveActive = false;
+  let sleepTimerEndAt = 0;
+  let sleepStopAfterTrack = false;
+  let sleepTimerInterval = null;
+  let currentArtistTracks = [];
+
+  function syncDiscordPresence(playing) {
+    if (!["127.0.0.1", "localhost"].includes(window.location.hostname)) return;
+    fetch("/api/discord", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: currentTrack?.title || "",
+        artist: currentTrack?.artist || "",
+        playing: Boolean(playing),
+      }),
+    }).catch(() => {});
+  }
 
   function destroyHls() {
     if (hlsInstance) {
@@ -190,6 +208,7 @@
     const coverWrap = document.getElementById("player-cover-wrap");
     coverWrap.classList.toggle("spinning", playing);
     document.getElementById("zen-art-wrap")?.classList.toggle("spinning", playing);
+    syncDiscordPresence(playing);
   }
 
   let currentAlbumData = null;
@@ -367,6 +386,13 @@
   }
 
   function handleTrackEnded() {
+    if (sleepStopAfterTrack) {
+      sleepStopAfterTrack = false;
+      updateSleepBadge();
+      setPlayingUI(false, currentTrack?.source !== "youtube");
+      window.showToast?.("Sleep Timer: Stopped after track 🌙");
+      return;
+    }
     if (repeatMode === "one") {
       seekToSeconds(0);
       if (currentTrack.source === "youtube") ytPlayer.playVideo();
@@ -374,6 +400,46 @@
       return;
     }
     playNext();
+  }
+
+  async function refillMyWaveIfNeeded() {
+    if (!myWaveActive || queueIndex < queue.length - 2) return;
+    try {
+      const cat = ["trending", "new", "chill"][Math.floor(Math.random() * 3)];
+      const res = await fetch(`/api/trending?region=${encodeURIComponent(homeRegion)}&category=${cat}`);
+      const data = await res.json();
+      const existingIds = new Set(queue.map((t) => t.id));
+      const fresh = (data.tracks || []).filter((t) => !existingIds.has(t.id)).sort(() => Math.random() - 0.5).slice(0, 12);
+      if (fresh.length) {
+        queue.push(...fresh);
+        renderQueue();
+      }
+    } catch (_) {}
+  }
+
+  function startMyWave() {
+    const pool = [
+      ...likedTracks,
+      ...playlists.flatMap((p) => p.tracks || []),
+      ...homeTracks,
+    ];
+    const seen = new Set();
+    const unique = [];
+    for (const tr of pool) {
+      if (tr && !seen.has(tr.id)) {
+        seen.add(tr.id);
+        unique.push(tr);
+      }
+    }
+    if (!unique.length) {
+      window.showToast?.("Wait for tracks to load, then tap My Wave!");
+      return;
+    }
+    const mixed = unique.sort(() => Math.random() - 0.5);
+    myWaveActive = true;
+    document.getElementById("btn-my-wave")?.classList.add("active");
+    playTrack(mixed[0], mixed);
+    window.showToast?.("🌊 My Wave started — endless personalized mix!");
   }
 
   function playNext() {
@@ -390,6 +456,7 @@
     if (queueIndex + 1 < queue.length) {
       queueIndex += 1;
       playTrack(queue[queueIndex], false);
+      refillMyWaveIfNeeded();
     } else if (repeatMode === "all") {
       queueIndex = 0;
       playTrack(queue[0], false);
@@ -788,7 +855,7 @@
         <div class="track-row-meta">
           <div class="track-row-title">${escHtml(t.title)}</div>
           <div class="track-row-sub">
-            <span>${escHtml(t.artist)}</span>
+            <span class="artist-link" data-artist-name="${escHtml(t.artist)}">${escHtml(t.artist)}</span>
             <span class="source-badge ${t.source === "radio" ? "live-badge" : ""}">${
               t.source === "youtube"
                 ? "YouTube"
@@ -831,6 +898,11 @@
       }
       row.onclick = (e) => {
         if (e.target.closest("button, .track-row-actions")) return;
+        const artLink = e.target.closest(".artist-link");
+        if (artLink && artLink.dataset.artistName) {
+          openArtistPage(artLink.dataset.artistName);
+          return;
+        }
         if (currentTrack && currentTrack.id === track.id) {
           if (!isPlaying) togglePlayPause();
           return;
@@ -1170,6 +1242,131 @@
     });
   }
 
+  // ================= ARTIST PROFILE PAGE =================
+  async function openArtistPage(rawArtist) {
+    const cleanArtist = String(rawArtist || "").split(/,|&|feat\.|ft\.|x\s/i)[0].trim();
+    if (!cleanArtist || cleanArtist.toLowerCase() === "my music" || cleanArtist.toLowerCase() === "my cloud music") return;
+    switchView("artist");
+    document.getElementById("artist-view-name").textContent = cleanArtist;
+    document.getElementById("artist-view-sub").textContent = "Loading artist discography...";
+    document.getElementById("artist-view-cover").src = getFallbackCover();
+    document.getElementById("artist-albums-section").classList.add("hidden");
+    document.getElementById("artist-tracks-list").innerHTML = `<div class="status-banner">${escHtml(t("loading"))}</div>`;
+
+    try {
+      const [trackRes, albumRes] = await Promise.all([
+        fetch(`/api/search?q=${encodeURIComponent(cleanArtist)}&source=all`),
+        fetch(`/api/albums?q=${encodeURIComponent(cleanArtist)}`),
+      ]);
+      const trackData = await trackRes.json();
+      const albumData = await albumRes.json();
+      const rawTracks = trackData.tracks || [];
+      const strict = rawTracks.filter((tr) => matchesArtistStrict(cleanArtist, tr));
+      currentArtistTracks = strict.length >= 2 ? strict : rawTracks;
+      const albums = albumData.albums || [];
+
+      const heroCover = albums[0]?.cover || currentArtistTracks[0]?.cover || getFallbackCover();
+      document.getElementById("artist-view-cover").src = heroCover;
+      document.getElementById("artist-view-sub").textContent = `${currentArtistTracks.length} tracks • ${albums.length} albums`;
+
+      if (albums.length) {
+        const sec = document.getElementById("artist-albums-section");
+        const row = document.getElementById("artist-albums-row");
+        sec.classList.remove("hidden");
+        row.innerHTML = albums
+          .map(
+            (al, i) => `
+          <div class="album-card" data-art-al="${i}">
+            <div class="album-card-cover">
+              <img src="${escHtml(al.cover || getFallbackCover())}" alt="" loading="lazy" />
+              <span class="album-card-tag">${al.year || "Album"}</span>
+            </div>
+            <div class="album-card-title">${escHtml(al.title)}</div>
+            <div class="album-card-sub">${escHtml(al.artist)}</div>
+          </div>`
+          )
+          .join("");
+        row.querySelectorAll("[data-art-al]").forEach((card) => {
+          card.onclick = () => openAlbumDetail(albums[Number(card.dataset.artAl)]);
+        });
+      }
+
+      renderTrackList("artist-tracks-list", currentArtistTracks, {
+        ranked: true,
+        emptyText: "No tracks found for this artist.",
+      });
+    } catch {
+      document.getElementById("artist-tracks-list").innerHTML = `<div class="status-banner">Could not load artist profile.</div>`;
+    }
+  }
+
+  // ================= SLEEP TIMER =================
+  function updateSleepBadge() {
+    const badge = document.getElementById("sleep-timer-badge");
+    const btn = document.getElementById("btn-sleep-timer");
+    if (!badge || !btn) return;
+    if (sleepStopAfterTrack) {
+      badge.textContent = "1";
+      badge.classList.remove("hidden");
+      btn.classList.add("active");
+    } else if (sleepTimerEndAt > Date.now()) {
+      const mins = Math.max(1, Math.ceil((sleepTimerEndAt - Date.now()) / 60000));
+      badge.textContent = `${mins}m`;
+      badge.classList.remove("hidden");
+      btn.classList.add("active");
+    } else {
+      badge.classList.add("hidden");
+      btn.classList.remove("active");
+    }
+  }
+
+  function setSleepTimer(minutes) {
+    clearInterval(sleepTimerInterval);
+    sleepTimerEndAt = 0;
+    sleepStopAfterTrack = false;
+    if (minutes === "track") {
+      sleepStopAfterTrack = true;
+      window.showToast?.("Sleep Timer: Will stop after current track 🌙");
+    } else if (Number(minutes) > 0) {
+      sleepTimerEndAt = Date.now() + Number(minutes) * 60000;
+      window.showToast?.(`Sleep Timer set for ${minutes} minutes 🌙`);
+      sleepTimerInterval = setInterval(() => {
+        if (Date.now() >= sleepTimerEndAt) {
+          clearInterval(sleepTimerInterval);
+          sleepTimerEndAt = 0;
+          if (isPlaying) togglePlayPause();
+          window.showToast?.("Sleep Timer ended — Goodnight 🌙");
+        }
+        updateSleepBadge();
+      }, 5000);
+    } else {
+      window.showToast?.("Sleep Timer turned off.");
+    }
+    updateSleepBadge();
+  }
+
+  function openSleepTimerModal() {
+    const modal = document.getElementById("playlist-modal");
+    const body = document.getElementById("modal-body");
+    document.getElementById("modal-title").textContent = "🌙 Sleep Timer";
+    body.innerHTML = `
+      <div class="chip-grid">
+        <button data-st="15">15 min</button>
+        <button data-st="30">30 min</button>
+        <button data-st="45">45 min</button>
+        <button data-st="60">60 min</button>
+        <button data-st="track">End of track</button>
+        <button data-st="0">Turn Off</button>
+      </div>`;
+    body.querySelectorAll("[data-st]").forEach((b) => {
+      b.onclick = () => {
+        setSleepTimer(b.dataset.st);
+        modal.classList.add("hidden");
+      };
+    });
+    modal.classList.remove("hidden");
+  }
+
   // ================= LIVE FM 24/7 RADIO =================
   async function loadRadioStations(tag = "vn", query = "") {
     radioLoaded = true;
@@ -1246,6 +1443,43 @@
     if (window.innerWidth <= 940) {
       document.getElementById("app-shell").classList.add("right-closed");
     }
+
+    // My Wave, Artist Page, Sleep Timer, EQ, Connectivity Banner
+    document.getElementById("btn-my-wave")?.addEventListener("click", startMyWave);
+    document.getElementById("btn-artist-back")?.addEventListener("click", () => switchView("home"));
+    document.getElementById("btn-artist-play-all")?.addEventListener("click", () => {
+      if (currentArtistTracks.length) playTrack(currentArtistTracks[0], currentArtistTracks);
+    });
+    document.getElementById("player-artist")?.addEventListener("click", () => {
+      if (currentTrack?.artist) openArtistPage(currentTrack.artist);
+    });
+    document.getElementById("player-artist")?.classList.add("artist-link");
+
+    document.getElementById("btn-sleep-timer")?.addEventListener("click", openSleepTimerModal);
+
+    const eqSaved = window.AuraVisualizer?.getEQPreset?.() || "flat";
+    document.querySelectorAll("#eq-preset-selector button").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.eq === eqSaved);
+      btn.onclick = () => {
+        document.querySelectorAll("#eq-preset-selector button").forEach((b) => b.classList.toggle("active", b === btn));
+        window.AuraVisualizer?.setEQPreset?.(btn.dataset.eq);
+        window.showToast?.(`Audio EQ: ${btn.textContent.trim()}`);
+      };
+    });
+
+    const netBanner = document.getElementById("net-banner");
+    window.addEventListener("offline", () => {
+      if (!netBanner) return;
+      netBanner.textContent = "No internet connection — Waiting to reconnect...";
+      netBanner.classList.remove("hidden", "online");
+    });
+    window.addEventListener("online", () => {
+      if (!netBanner) return;
+      netBanner.textContent = "Back online ✓";
+      netBanner.classList.add("online");
+      netBanner.classList.remove("hidden");
+      setTimeout(() => netBanner.classList.add("hidden"), 2800);
+    });
 
     // Live FM Radio chips & search
     document.querySelectorAll("#radio-tag-chips .vibe-chip").forEach((chip) => {

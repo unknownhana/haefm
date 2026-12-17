@@ -645,18 +645,25 @@ window.AuraStudio = (() => {
         grid.innerHTML = vids
           .map(
             (v, i) => `
-          <button class="live-wp-card" data-wp-idx="${i}" title="MP4">
+          <button class="live-wp-card" data-wp-idx="${i}" title="${v.title || "Live Wallpaper"} (${v.quality || "HD"})">
             <img src="${v.thumb}" alt="" loading="lazy" />
-            <span class="live-wp-badge">MP4</span>
+            <span class="live-wp-badge">${v.quality || "HD"}</span>
           </button>`
           )
           .join("");
         grid.querySelectorAll(".live-wp-card").forEach((card) => {
           card.onclick = () => {
             const v = vids[Number(card.dataset.wpIdx)];
+            const bgVid = document.getElementById("bg-video");
+            if (bgVid && v.fallbackUrl && v.fallbackUrl !== v.url) {
+              bgVid.onerror = () => {
+                bgVid.onerror = null;
+                applyTheme({ bgMode: "video", bgUrl: v.fallbackUrl });
+              };
+            }
             applyTheme({ bgMode: "video", bgUrl: v.url });
             autoExtractAccentFromUrl(v.thumb);
-            window.showToast?.("Clean Live MP4 Wallpaper applied & color synced!");
+            window.showToast?.(`Applied ${v.quality || "HD"} Live Wallpaper & synced color ✓`);
           };
         });
       } catch {

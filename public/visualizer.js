@@ -20,7 +20,27 @@ window.AuraVisualizer = (() => {
   let audioCtx = null;
   let analyser = null;
   let sourceNode = null;
+  let bassFilter = null;
+  let midFilter = null;
+  let trebleFilter = null;
+  let currentEqPreset = localStorage.getItem("haefm_eq_v1") || "flat";
   let dataArray = new Uint8Array(128);
+
+  const EQ_PRESETS = {
+    flat: { bass: 0, mid: 0, treble: 0 },
+    bass: { bass: 7.5, mid: -1.5, treble: 2.0 },
+    vocal: { bass: -2.0, mid: 5.5, treble: 3.0 },
+    lofi: { bass: 4.5, mid: 1.0, treble: -5.5 },
+  };
+
+  function applyEqGains(preset) {
+    currentEqPreset = EQ_PRESETS[preset] ? preset : "flat";
+    localStorage.setItem("haefm_eq_v1", currentEqPreset);
+    const g = EQ_PRESETS[currentEqPreset];
+    if (bassFilter) bassFilter.gain.value = g.bass;
+    if (midFilter) midFilter.gain.value = g.mid;
+    if (trebleFilter) trebleFilter.gain.value = g.treble;
+  }
   let simData = new Float32Array(64);
   let peaks = new Float32Array(64);
   let t = 0;
@@ -103,9 +123,27 @@ window.AuraVisualizer = (() => {
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.82;
+
+      bassFilter = audioCtx.createBiquadFilter();
+      bassFilter.type = "lowshelf";
+      bassFilter.frequency.value = 180;
+
+      midFilter = audioCtx.createBiquadFilter();
+      midFilter.type = "peaking";
+      midFilter.frequency.value = 1200;
+      midFilter.Q.value = 1.0;
+
+      trebleFilter = audioCtx.createBiquadFilter();
+      trebleFilter.type = "highshelf";
+      trebleFilter.frequency.value = 4200;
+
       sourceNode = audioCtx.createMediaElementSource(audioEl);
-      sourceNode.connect(analyser);
+      sourceNode.connect(bassFilter);
+      bassFilter.connect(midFilter);
+      midFilter.connect(trebleFilter);
+      trebleFilter.connect(analyser);
       analyser.connect(audioCtx.destination);
+      applyEqGains(currentEqPreset);
       dataArray = new Uint8Array(analyser.frequencyBinCount);
     } catch (e) {
       console.warn("Web Audio API init skipped:", e);
@@ -560,6 +598,12 @@ window.AuraVisualizer = (() => {
     setPlaybackState(playing, isRealAudioSource) {
       isPlaying = Boolean(playing);
       useRealAudio = Boolean(isRealAudioSource);
+    },
+    setEQPreset(preset) {
+      applyEqGains(preset);
+    },
+    getEQPreset() {
+      return currentEqPreset;
     },
   };
 })();

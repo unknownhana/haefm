@@ -4,6 +4,7 @@ import json
 import os
 import re
 import socketserver
+import struct
 import time
 import unicodedata
 import urllib.parse
@@ -543,10 +544,13 @@ def search_live_wallpapers(query: str, limit: int = 24) -> list:
                 if mid in seen:
                     continue
                 seen.add(mid)
+                is_4k = "3840x2160" in thumb_rel
                 items.append({
                     "id": mid,
                     "title": mslug.replace("-", " ").title(),
-                    "url": f"https://motionbgs.com/media/{mid}/{mslug}.960x540.mp4",
+                    "quality": "4K" if is_4k else "HD",
+                    "url": f"https://motionbgs.com/dl/4k/{mid}" if is_4k else f"https://motionbgs.com/dl/hd/{mid}",
+                    "fallbackUrl": f"https://motionbgs.com/dl/hd/{mid}",
                     "thumb": f"https://motionbgs.com/i/c/364x205{thumb_rel}",
                 })
                 if len(items) >= limit:
@@ -715,6 +719,39 @@ def search_lyrics(track: str, artist: str = "") -> dict:
     }
 
 
+DISCORD_CLIENT_ID = os.environ.get("DISCORD_CLIENT_ID", "1248569304569184326")
+
+
+def update_discord_presence_windows(title: str, artist: str, playing: bool) -> bool:
+    if os.name != "nt" or os.environ.get("PORT"):
+        return False
+    for idx in range(4):
+        pipe_path = rf"\\.\pipe\discord-ipc-{idx}"
+        try:
+            with open(pipe_path, "r+b", buffering=0) as pipe:
+                def send_frame(op: int, obj: dict):
+                    raw = json.dumps(obj).encode("utf-8")
+                    pipe.write(struct.pack("<II", op, len(raw)) + raw)
+                send_frame(0, {"v": 1, "client_id": DISCORD_CLIENT_ID})
+                pipe.read(8)
+                activity = None
+                if playing and title:
+                    activity = {
+                        "details": title[:120],
+                        "state": f"by {artist}"[:120] if artist else "Listening on haeFM",
+                        "assets": {"large_text": "haeFM — Personal Music Space"},
+                    }
+                send_frame(1, {
+                    "cmd": "SET_ACTIVITY",
+                    "args": {"pid": os.getpid(), "activity": activity},
+                    "nonce": str(time.time()),
+                })
+            return True
+        except Exception:
+            continue
+    return False
+
+
 class AuraHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(PUBLIC_DIR), **kwargs)
@@ -735,6 +772,22 @@ class AuraHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/discord":
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length).decode("utf-8", errors="replace")) if length else {}
+                ok = update_discord_presence_windows(
+                    str(body.get("title") or ""),
+                    str(body.get("artist") or ""),
+                    bool(body.get("playing")),
+                )
+                return self.send_json({"ok": ok})
+            except Exception:
+                return self.send_json({"ok": False})
+        self.send_error(404)
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)

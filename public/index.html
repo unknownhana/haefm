@@ -22,7 +22,7 @@
     rel="stylesheet"
   />
   <script src="https://unpkg.com/lucide@latest"></script>
-  <link rel="stylesheet" href="/style.css?v=18" />
+  <link rel="stylesheet" href="/style.css?v=19" />
 </head>
 <body>
   <!-- ================= MULTI-LAYER CUSTOMIZABLE BACKGROUND ================= -->
@@ -38,6 +38,9 @@
     <canvas id="effects-canvas"></canvas>
     <canvas id="visualizer-canvas"></canvas>
   </div>
+
+  <!-- Smart Offline / Connectivity Banner -->
+  <div id="net-banner" class="net-banner hidden"></div>
 
   <!-- ================= APP SHELL ================= -->
   <div id="app-shell">
@@ -159,9 +162,15 @@
         <!-- HOME VIEW -->
         <section id="view-home" class="view active">
           <div class="home-minimal-header">
-            <div class="region-switch" id="home-region-switch">
-              <button class="region-btn active" data-region="vn" data-i18n="region_vn">V-Pop</button>
-              <button class="region-btn" data-region="intl" data-i18n="region_intl">Global</button>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <div class="region-switch" id="home-region-switch">
+                <button class="region-btn active" data-region="vn" data-i18n="region_vn">V-Pop</button>
+                <button class="region-btn" data-region="intl" data-i18n="region_intl">Global</button>
+              </div>
+              <button id="btn-my-wave" class="pill-btn wave-btn" title="Infinite personalized mix">
+                <i data-lucide="waves"></i>
+                <span>My Wave</span>
+              </button>
             </div>
             <div class="home-sub-chips" id="home-category-chips">
               <button class="vibe-chip active" data-category="trending" data-i18n="cat_trending">Trending</button>
@@ -171,6 +180,34 @@
           </div>
 
           <div id="home-tracks-list" class="track-list home-ranked-list"></div>
+        </section>
+
+        <!-- ARTIST PROFILE VIEW -->
+        <section id="view-artist" class="view">
+          <button id="btn-artist-back" class="pill-btn" style="margin-bottom:14px">
+            <i data-lucide="arrow-left"></i>
+            <span>Back</span>
+          </button>
+          <div class="playlist-hero album-hero">
+            <img id="artist-view-cover" class="album-hero-cover" style="border-radius:50%" src="/haefm-cover.svg" alt="" />
+            <div style="min-width:0;flex:1">
+              <span class="hero-eyebrow">ARTIST PROFILE</span>
+              <h2 id="artist-view-name">Artist</h2>
+              <p id="artist-view-sub">Top Songs &amp; Official Albums</p>
+              <div class="album-hero-actions">
+                <button id="btn-artist-play-all" class="pill-btn accent-btn">
+                  <i data-lucide="play"></i>
+                  <span>Play Top Songs</span>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div id="artist-albums-section" class="search-albums-section hidden">
+            <div class="sub-section-label">Albums &amp; Singles</div>
+            <div id="artist-albums-row" class="albums-row"></div>
+          </div>
+          <div class="sub-section-label" style="margin-bottom:10px">Popular Tracks</div>
+          <div id="artist-tracks-list" class="track-list home-ranked-list"></div>
         </section>
 
         <!-- LIVE FM 24/7 RADIO VIEW -->
@@ -496,6 +533,16 @@
               </label>
             </div>
             <div class="settings-card" style="margin-top:14px">
+              <h3><i data-lucide="sliders"></i> Audio Equalizer (MP3 / Cloud / Audius)</h3>
+              <p class="settings-desc">Tune sound warmth and bass for direct audio tracks.</p>
+              <div class="chip-grid" id="eq-preset-selector">
+                <button data-eq="flat" class="active">Flat (Default)</button>
+                <button data-eq="bass">Bass Boost</button>
+                <button data-eq="vocal">Vocal Clear</button>
+                <button data-eq="lofi">Lofi Warm</button>
+              </div>
+            </div>
+            <div class="settings-card" style="margin-top:14px">
               <h3><i data-lucide="keyboard"></i> Keyboard Shortcuts</h3>
               <div class="shortcuts-grid">
                 <div><kbd>Space</kbd> Play / Pause</div>
@@ -701,6 +748,10 @@
       </div>
 
       <div class="player-right">
+        <button id="btn-sleep-timer" class="icon-btn" title="Sleep Timer">
+          <i data-lucide="timer"></i>
+          <span id="sleep-timer-badge" class="timer-badge hidden"></span>
+        </button>
         <button id="btn-mini-pip" class="icon-btn" title="Floating Mini Player (Always on Top)">
           <i data-lucide="picture-in-picture-2"></i>
         </button>
@@ -900,9 +951,9 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/i18n.js?v=15"></script>
   <script src="/effects.js?v=9"></script>
-  <script src="/visualizer.js?v=10"></script>
-  <script src="/studio.js?v=10"></script>
+  <script src="/visualizer.js?v=19"></script>
+  <script src="/studio.js?v=19"></script>
   <script src="/auth.js?v=10"></script>
-  <script src="/app.js?v=18"></script>
+  <script src="/app.js?v=19"></script>
 </body>
 </html>
