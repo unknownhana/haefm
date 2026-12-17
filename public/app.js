@@ -978,15 +978,83 @@
     renderSidebarPlaylists();
   }
 
-  function openAddToPlaylistModal(track) {
-    if (!track) return;
+  function openCreatePlaylistModal(trackToAdd = null) {
     const modal = document.getElementById("playlist-modal");
     const body = document.getElementById("modal-body");
-    document.getElementById("modal-title").textContent = `Thêm "${track.title}" vào Playlist`;
+    const isVi = window.AuraI18n?.getLang?.() === "vi";
+    document.getElementById("modal-title").textContent = trackToAdd
+      ? (isVi ? "Tạo Playlist mới & Thêm bài hát" : "Create New Playlist & Add Song")
+      : (isVi ? "Tạo Playlist mới" : "Create New Playlist");
 
-    body.innerHTML = playlists
-      .map(
-        (pl) => `
+    body.innerHTML = `
+      <p class="settings-desc" style="margin-bottom:10px">
+        ${
+          trackToAdd
+            ? (isVi
+                ? `Bạn chưa có playlist nào. Hãy đặt tên playlist mới để thêm "${escHtml(trackToAdd.title)}":`
+                : `You don't have any playlists yet. Name your new playlist to add "${escHtml(trackToAdd.title)}":`)
+            : (isVi ? "Đặt tên cho playlist cá nhân của bạn:" : "Give your new personal playlist a name:")
+        }
+      </p>
+      <div class="studio-row">
+        <input id="new-playlist-name-input" type="text" class="studio-input" placeholder="${
+          isVi ? "Nhập tên playlist..." : "Enter playlist name..."
+        }" />
+        <button id="btn-confirm-create-pl" class="pill-btn accent-btn">
+          ${trackToAdd ? (isVi ? "Tạo & Thêm" : "Create & Add") : (isVi ? "Tạo" : "Create")}
+        </button>
+      </div>
+    `;
+
+    const input = document.getElementById("new-playlist-name-input");
+    const submit = () => {
+      const name = (input?.value || "").trim();
+      if (!name) {
+        input?.focus();
+        return;
+      }
+      const newPl = {
+        id: `pl_${Date.now()}`,
+        name,
+        tracks: trackToAdd ? [trackToAdd] : [],
+      };
+      playlists.push(newPl);
+      saveJSON(PLAYLISTS_KEY, playlists);
+      renderSidebarPlaylists();
+      modal.classList.add("hidden");
+      window.showToast?.(
+        trackToAdd
+          ? (isVi ? `Đã tạo "${name}" & thêm bài hát ✓` : `Created "${name}" & added track ✓`)
+          : (isVi ? `Đã tạo playlist "${name}" ✓` : `Created playlist "${name}" ✓`)
+      );
+    };
+
+    document.getElementById("btn-confirm-create-pl").onclick = submit;
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submit();
+    });
+    modal.classList.remove("hidden");
+    setTimeout(() => input?.focus(), 50);
+  }
+
+  function openAddToPlaylistModal(track) {
+    if (!track) return;
+    if (!playlists.length) {
+      openCreatePlaylistModal(track);
+      return;
+    }
+
+    const modal = document.getElementById("playlist-modal");
+    const body = document.getElementById("modal-body");
+    const isVi = window.AuraI18n?.getLang?.() === "vi";
+    document.getElementById("modal-title").textContent = isVi
+      ? `Thêm "${track.title}" vào Playlist`
+      : `Add "${track.title}" to Playlist`;
+
+    body.innerHTML =
+      playlists
+        .map(
+          (pl) => `
       <button class="playlist-item" style="width:100%;margin-bottom:6px;border:1px solid var(--border-glass)" data-pl="${escHtml(
         pl.id
       )}">
@@ -994,8 +1062,19 @@
         <span>${escHtml(pl.name)}</span>
         <span class="badge-pill">${pl.tracks.length}</span>
       </button>`
-      )
-      .join("");
+        )
+        .join("") +
+      `
+      <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-glass)">
+        <div class="studio-row">
+          <input id="quick-new-pl-input" type="text" class="studio-input" placeholder="${
+            isVi ? "+ Tạo playlist mới & thêm luôn..." : "+ New playlist name..."
+          }" />
+          <button id="btn-quick-create-add" class="icon-btn-sm accent-fill" title="Create & Add">
+            <i data-lucide="plus"></i>
+          </button>
+        </div>
+      </div>`;
     lucide.createIcons({ nodes: [body] });
 
     body.querySelectorAll("[data-pl]").forEach((btn) => {
@@ -1005,13 +1084,29 @@
           pl.tracks.push(track);
           saveJSON(PLAYLISTS_KEY, playlists);
           renderSidebarPlaylists();
-          window.showToast(`Đã thêm vào "${pl.name}"`);
+          window.showToast?.(isVi ? `Đã thêm vào "${pl.name}" ✓` : `Added to "${pl.name}" ✓`);
         } else {
-          window.showToast("Bài hát đã có trong playlist này.");
+          window.showToast?.(isVi ? "Bài hát đã có trong playlist này." : "Track is already in this playlist.");
         }
         modal.classList.add("hidden");
       };
     });
+
+    const quickInput = document.getElementById("quick-new-pl-input");
+    const quickCreate = () => {
+      const name = (quickInput?.value || "").trim();
+      if (!name) return;
+      playlists.push({ id: `pl_${Date.now()}`, name, tracks: [track] });
+      saveJSON(PLAYLISTS_KEY, playlists);
+      renderSidebarPlaylists();
+      modal.classList.add("hidden");
+      window.showToast?.(isVi ? `Đã tạo "${name}" & thêm bài hát ✓` : `Created "${name}" & added track ✓`);
+    };
+    document.getElementById("btn-quick-create-add").onclick = quickCreate;
+    quickInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") quickCreate();
+    });
+
     modal.classList.remove("hidden");
   }
 
@@ -1233,12 +1328,7 @@
 
     // New Playlist & Delete Playlist
     document.getElementById("btn-new-playlist").onclick = () => {
-      const name = prompt("Nhập tên Playlist mới của bạn:");
-      if (!name || !name.trim()) return;
-      playlists.push({ id: `pl_${Date.now()}`, name: name.trim(), tracks: [] });
-      saveJSON(PLAYLISTS_KEY, playlists);
-      renderSidebarPlaylists();
-      window.showToast(`Đã tạo playlist "${name.trim()}"`);
+      openCreatePlaylistModal(null);
     };
 
     document.getElementById("btn-delete-playlist").onclick = () => {
