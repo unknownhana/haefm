@@ -549,6 +549,7 @@
 
   function renderLyrics() {
     const container = document.getElementById("lyrics-container");
+    const flowList = document.getElementById("flow-lyrics-list");
     if (syncedLyrics.length) {
       container.innerHTML = syncedLyrics
         .map(
@@ -558,11 +559,28 @@
       container.querySelectorAll(".lyric-line").forEach((el) => {
         el.onclick = () => seekToSeconds(parseFloat(el.dataset.time));
       });
+      if (flowList) {
+        flowList.innerHTML = syncedLyrics
+          .map(
+            (l, i) => `<div class="flow-lyric-item" data-idx="${i}" data-time="${l.time}">${escHtml(l.text)}</div>`
+          )
+          .join("");
+        flowList.querySelectorAll(".flow-lyric-item").forEach((el) => {
+          el.onclick = () => seekToSeconds(parseFloat(el.dataset.time));
+        });
+      }
     } else if (plainLyrics) {
-      container.innerHTML = plainLyrics
-        .split(/\r?\n/)
+      const lines = plainLyrics.split(/\r?\n/);
+      container.innerHTML = lines
         .map((line) => `<div class="lyric-line">${escHtml(line) || "&nbsp;"}</div>`)
         .join("");
+      if (flowList) {
+        flowList.innerHTML = lines
+          .map((line) => `<div class="flow-lyric-item near">${escHtml(line) || "&nbsp;"}</div>`)
+          .join("");
+      }
+    } else if (flowList) {
+      flowList.innerHTML = `<div class="flow-lyric-empty">No synced lyrics found for this track yet.</div>`;
     }
   }
 
@@ -573,6 +591,16 @@
     if (activeEl) {
       activeEl.scrollIntoView({ behavior: "smooth", block: "center" });
       document.getElementById("zen-lyric-line").textContent = syncedLyrics[idx]?.text || "";
+    }
+
+    const flowItems = document.querySelectorAll("#flow-lyrics-list .flow-lyric-item");
+    flowItems.forEach((el, i) => {
+      el.classList.toggle("active", i === idx);
+      el.classList.toggle("near", Math.abs(i - idx) === 1);
+    });
+    const activeFlow = flowItems[idx];
+    if (activeFlow && document.body.classList.contains("zen-active")) {
+      activeFlow.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }
 
@@ -1356,15 +1384,140 @@
       renderQueue();
     };
 
-    // Zen / Flow mode
+    // Zen / Flow mode + Split Lyrics toggle
     const toggleZen = (enable) => {
       document.body.classList.toggle("zen-active", enable);
       document.getElementById("zen-overlay").classList.toggle("hidden", !enable);
     };
     document.getElementById("btn-zen-mode").onclick = () => toggleZen(true);
     document.getElementById("btn-exit-zen").onclick = () => toggleZen(false);
+    document.getElementById("btn-toggle-flow-lyrics")?.addEventListener("click", (e) => {
+      const layout = document.getElementById("zen-split-layout");
+      const hidden = layout.classList.toggle("lyrics-hidden");
+      e.currentTarget.classList.toggle("active", !hidden);
+    });
+
+    // Global Keyboard Shortcuts (Space, Arrows, M, F, L, /, Esc)
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && document.body.classList.contains("zen-active")) toggleZen(false);
+      const tag = (document.activeElement?.tagName || "").toLowerCase();
+      const typing = tag === "input" || tag === "textarea" || tag === "select";
+
+      if (e.key === "Escape") {
+        if (document.body.classList.contains("zen-active")) toggleZen(false);
+        document.getElementById("playlist-modal")?.classList.add("hidden");
+        document.getElementById("auth-modal")?.classList.add("hidden");
+        return;
+      }
+      if (typing) return;
+
+      if (e.code === "Space") {
+        e.preventDefault();
+        togglePlayPause();
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        seekToSeconds(Math.min(getDuration(), getCurrentTime() + 5));
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        seekToSeconds(Math.max(0, getCurrentTime() - 5));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        volume = Math.min(100, volume + 5);
+        muted = false;
+        document.getElementById("volume-slider").value = volume;
+        audioEl.volume = volume / 100;
+        if (ytReady && ytPlayer?.setVolume) { ytPlayer.unMute(); ytPlayer.setVolume(volume); }
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        volume = Math.max(0, volume - 5);
+        document.getElementById("volume-slider").value = volume;
+        audioEl.volume = volume / 100;
+        if (ytReady && ytPlayer?.setVolume) ytPlayer.setVolume(volume);
+      } else if (e.key.toLowerCase() === "m") {
+        document.getElementById("btn-mute")?.click();
+      } else if (e.key.toLowerCase() === "f") {
+        toggleZen(!document.body.classList.contains("zen-active"));
+      } else if (e.key.toLowerCase() === "l") {
+        if (document.body.classList.contains("zen-active")) {
+          document.getElementById("btn-toggle-flow-lyrics")?.click();
+        } else {
+          openRightPanel("lyrics");
+        }
+      } else if (e.key === "/") {
+        e.preventDefault();
+        document.getElementById("global-search-input")?.focus();
+      }
+    });
+
+    // Share current track link (?play_title=...&play_artist=...&play_yt=...)
+    document.getElementById("btn-share-current")?.addEventListener("click", () => {
+      if (!currentTrack) {
+        window.showToast?.("Play a song first to share it!");
+        return;
+      }
+      const u = new URL(window.location.origin + window.location.pathname);
+      u.searchParams.set("play_title", currentTrack.title);
+      u.searchParams.set("play_artist", currentTrack.artist || "");
+      if (currentTrack.videoId) u.searchParams.set("play_yt", currentTrack.videoId);
+      if (currentTrack.cover && !currentTrack.cover.startsWith("data:")) {
+        u.searchParams.set("play_cover", currentTrack.cover);
+      }
+      navigator.clipboard?.writeText(u.toString()).then(() => {
+        window.showToast?.("Copied shareable song link ✓");
+      }).catch(() => {
+        prompt("Copy this link to share:", u.toString());
+      });
+    });
+
+    // Floating Always-on-Top Mini Player (Document Picture-in-Picture API on Chrome/Edge)
+    let pipWindow = null;
+    document.getElementById("btn-mini-pip")?.addEventListener("click", async () => {
+      if (!("documentPictureInPicture" in window)) {
+        window.showToast?.("Floating Mini Player requires Chrome or Edge desktop!");
+        return;
+      }
+      if (pipWindow && !pipWindow.closed) {
+        pipWindow.close();
+        pipWindow = null;
+        return;
+      }
+      try {
+        pipWindow = await window.documentPictureInPicture.requestWindow({ width: 350, height: 136 });
+        const doc = pipWindow.document;
+        doc.head.innerHTML = `<title>haeFM Mini</title><style>
+          body{margin:0;padding:14px;background:#0c0f18;color:#f8fafc;font-family:system-ui,sans-serif;display:flex;align-items:center;gap:12px;height:100vh;box-sizing:border-box;user-select:none}
+          img{width:64px;height:64px;border-radius:12px;object-fit:cover;flex-shrink:0}
+          .meta{min-width:0;flex:1}
+          .t{font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .a{font-size:11.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0 8px}
+          .btns{display:flex;gap:8px;align-items:center}
+          button{border:none;border-radius:999px;background:rgba(255,255,255,0.12);color:#fff;padding:6px 11px;cursor:pointer;font-weight:700;font-size:12px}
+          button.primary{background:${getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#f8fafc"};color:#05130a}
+        </style>`;
+        doc.body.innerHTML = `
+          <img id="p-img" src="${escHtml(currentTrack?.cover || getFallbackCover())}" />
+          <div class="meta">
+            <div class="t" id="p-title">${escHtml(currentTrack?.title || "haeFM Mini")}</div>
+            <div class="a" id="p-artist">${escHtml(currentTrack?.artist || "Ready to play")}</div>
+            <div class="btns">
+              <button id="p-prev">⏮</button>
+              <button id="p-play" class="primary">${isPlaying ? "⏸ Pause" : "▶ Play"}</button>
+              <button id="p-next">⏭</button>
+            </div>
+          </div>`;
+        doc.getElementById("p-prev").onclick = () => playPrev();
+        doc.getElementById("p-play").onclick = () => togglePlayPause();
+        doc.getElementById("p-next").onclick = () => playNext();
+
+        const syncPip = setInterval(() => {
+          if (!pipWindow || pipWindow.closed) { clearInterval(syncPip); return; }
+          doc.getElementById("p-title").textContent = currentTrack?.title || "haeFM Mini";
+          doc.getElementById("p-artist").textContent = currentTrack?.artist || "";
+          doc.getElementById("p-img").src = currentTrack?.cover || getFallbackCover();
+          doc.getElementById("p-play").textContent = isPlaying ? "⏸ Pause" : "▶ Play";
+        }, 500);
+      } catch {
+        window.showToast?.("Could not open Floating Mini Player.");
+      }
     });
 
     // Toggle YouTube MV video box
@@ -1478,4 +1631,22 @@
   renderQueue();
   lucide.createIcons();
   loadHomeVibe("vn", "trending");
+
+  // Auto-play shared song if opened via ?play_title=... link
+  const initParams = new URLSearchParams(window.location.search);
+  const sharedTitle = initParams.get("play_title");
+  if (sharedTitle) {
+    const sharedYt = initParams.get("play_yt");
+    const sharedTrack = {
+      id: sharedYt ? `yt_${sharedYt}` : `shared_${Date.now()}`,
+      videoId: sharedYt || undefined,
+      source: sharedYt ? "youtube" : "itunes_pending",
+      title: sharedTitle,
+      artist: initParams.get("play_artist") || "",
+      cover: initParams.get("play_cover") || getFallbackCover(),
+      duration: 0,
+      durationText: "",
+    };
+    setTimeout(() => playTrack(sharedTrack, [sharedTrack]), 700);
+  }
 })();
