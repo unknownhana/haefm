@@ -719,37 +719,96 @@ def search_lyrics(track: str, artist: str = "") -> dict:
     }
 
 
-DISCORD_CLIENT_ID = os.environ.get("DISCORD_CLIENT_ID", "1248569304569184326")
+DISCORD_CLIENT_ID = os.environ.get("DISCORD_CLIENT_ID", "").strip()
+REMOTE_CONFIG_CACHE = None
 
 
-def update_discord_presence_windows(title: str, artist: str, playing: bool) -> bool:
-    if os.name != "nt" or os.environ.get("PORT"):
+def get_supabase_public_config() -> dict:
+    global REMOTE_CONFIG_CACHE
+    url = os.environ.get("SUPABASE_URL", "").strip()
+    key = os.environ.get("SUPABASE_ANON_KEY", "").strip()
+    if url and key:
+        return {"supabaseUrl": url, "supabaseAnonKey": key}
+    # When running as standalone Windows .exe, auto-fetch public Supabase config from live web server
+    if REMOTE_CONFIG_CACHE:
+        return REMOTE_CONFIG_CACHE
+    try:
+        raw = http_get_text("https://haefm.onrender.com/api/config", timeout=6)
+        cfg = json.loads(raw)
+        if cfg.get("supabaseUrl") and cfg.get("supabaseAnonKey"):
+            REMOTE_CONFIG_CACHE = cfg
+            return cfg
+    except Exception:
+        pass
+    return {"supabaseUrl": url, "supabaseAnonKey": key}
+
+
+class PersistentDiscordRPC:
+    def __init__(self):
+        self.pipe = None
+        self.client_id = ""
+
+    def close(self):
+        if self.pipe:
+            try:
+                self.pipe.close()
+            except Exception:
+                pass
+            self.pipe = None
+
+    def _send(self, op: int, obj: dict):
+        raw = json.dumps(obj).encode("utf-8")
+        self.pipe.write(struct.pack("<II", op, len(raw)) + raw)
+
+    def _connect(self, client_id: str) -> bool:
+        if self.pipe and self.client_id == client_id:
+            return True
+        self.close()
+        for idx in range(4):
+            pipe_path = rf"\\.\pipe\discord-ipc-{idx}"
+            try:
+                self.pipe = open(pipe_path, "r+b", buffering=0)
+                self.client_id = client_id
+                self._send(0, {"v": 1, "client_id": client_id})
+                hdr = self.pipe.read(8)
+                if len(hdr) == 8:
+                    _, resp_len = struct.unpack("<II", hdr)
+                    if resp_len > 0:
+                        self.pipe.read(resp_len)
+                return True
+            except Exception:
+                self.close()
         return False
-    for idx in range(4):
-        pipe_path = rf"\\.\pipe\discord-ipc-{idx}"
+
+    def update(self, title: str, artist: str, playing: bool, client_id: str = "") -> bool:
+        if os.name != "nt" or os.environ.get("PORT"):
+            return False
+        cid = (client_id or DISCORD_CLIENT_ID).strip()
+        if not cid:
+            return False
         try:
-            with open(pipe_path, "r+b", buffering=0) as pipe:
-                def send_frame(op: int, obj: dict):
-                    raw = json.dumps(obj).encode("utf-8")
-                    pipe.write(struct.pack("<II", op, len(raw)) + raw)
-                send_frame(0, {"v": 1, "client_id": DISCORD_CLIENT_ID})
-                pipe.read(8)
-                activity = None
-                if playing and title:
-                    activity = {
-                        "details": title[:120],
-                        "state": f"by {artist}"[:120] if artist else "Listening on haeFM",
-                        "assets": {"large_text": "haeFM — Personal Music Space"},
-                    }
-                send_frame(1, {
-                    "cmd": "SET_ACTIVITY",
-                    "args": {"pid": os.getpid(), "activity": activity},
-                    "nonce": str(time.time()),
-                })
+            if not self._connect(cid):
+                return False
+            activity = None
+            if playing and title:
+                activity = {
+                    "type": 2,  # 2 = Listening to
+                    "details": title[:120],
+                    "state": f"by {artist}"[:120] if artist else "haeFM",
+                    "timestamps": {"start": int(time.time())},
+                }
+            self._send(1, {
+                "cmd": "SET_ACTIVITY",
+                "args": {"pid": os.getpid(), "activity": activity},
+                "nonce": str(time.time()),
+            })
             return True
         except Exception:
-            continue
-    return False
+            self.close()
+            return False
+
+
+DISCORD_RPC = PersistentDiscordRPC()
 
 
 class AuraHandler(http.server.SimpleHTTPRequestHandler):
@@ -779,10 +838,11 @@ class AuraHandler(http.server.SimpleHTTPRequestHandler):
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length).decode("utf-8", errors="replace")) if length else {}
-                ok = update_discord_presence_windows(
+                ok = DISCORD_RPC.update(
                     str(body.get("title") or ""),
                     str(body.get("artist") or ""),
                     bool(body.get("playing")),
+                    str(body.get("clientId") or ""),
                 )
                 return self.send_json({"ok": ok})
             except Exception:
@@ -853,10 +913,7 @@ class AuraHandler(http.server.SimpleHTTPRequestHandler):
             return
 
         if parsed.path == "/api/config":
-            return self.send_json({
-                "supabaseUrl": os.environ.get("SUPABASE_URL", "").strip(),
-                "supabaseAnonKey": os.environ.get("SUPABASE_ANON_KEY", "").strip(),
-            })
+            return self.send_json(get_supabase_public_config())
 
         if parsed.path == "/api/import-spotify":
             url = (qs.get("url") or [""])[0].strip()

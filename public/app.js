@@ -44,6 +44,7 @@
 
   function syncDiscordPresence(playing) {
     if (!["127.0.0.1", "localhost"].includes(window.location.hostname)) return;
+    const clientId = (localStorage.getItem("haefm_discord_id_v1") || "").trim();
     fetch("/api/discord", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -51,6 +52,7 @@
         title: currentTrack?.title || "",
         artist: currentTrack?.artist || "",
         playing: Boolean(playing),
+        clientId,
       }),
     }).catch(() => {});
   }
@@ -1479,6 +1481,16 @@
       netBanner.classList.add("online");
       netBanner.classList.remove("hidden");
       setTimeout(() => netBanner.classList.add("hidden"), 2800);
+    });
+
+    // Discord Rich Presence Application ID setting (Windows App)
+    const discordInput = document.getElementById("discord-client-id-input");
+    if (discordInput) discordInput.value = localStorage.getItem("haefm_discord_id_v1") || "";
+    document.getElementById("btn-save-discord-id")?.addEventListener("click", () => {
+      const val = (discordInput?.value || "").trim();
+      localStorage.setItem("haefm_discord_id_v1", val);
+      syncDiscordPresence(isPlaying);
+      window.showToast?.(val ? "Discord Rich Presence saved ✓" : "Discord Rich Presence cleared.");
     });
 
     // Live FM Radio chips & search
