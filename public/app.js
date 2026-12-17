@@ -42,19 +42,27 @@
   let sleepTimerInterval = null;
   let currentArtistTracks = [];
 
-  function syncDiscordPresence(playing) {
+  async function syncDiscordPresence(playing, showStatus = false) {
     if (!["127.0.0.1", "localhost"].includes(window.location.hostname)) return;
     const clientId = (localStorage.getItem("haefm_discord_id_v1") || "").trim();
-    fetch("/api/discord", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: currentTrack?.title || "",
-        artist: currentTrack?.artist || "",
-        playing: Boolean(playing),
-        clientId,
-      }),
-    }).catch(() => {});
+    if (!clientId) return;
+    try {
+      const res = await fetch("/api/discord", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: currentTrack?.title || "haeFM",
+          artist: currentTrack?.artist || "Personal Music Space",
+          cover: currentTrack?.cover || "",
+          playing: Boolean(playing),
+          clientId,
+        }),
+      });
+      const data = await res.json();
+      if (showStatus) {
+        window.showToast?.(data.ok ? "Discord Rich Presence connected ✓" : `Discord: ${data.detail || "Not connected"}`);
+      }
+    } catch (_) {}
   }
 
   function destroyHls() {
@@ -1489,8 +1497,8 @@
     document.getElementById("btn-save-discord-id")?.addEventListener("click", () => {
       const val = (discordInput?.value || "").trim();
       localStorage.setItem("haefm_discord_id_v1", val);
-      syncDiscordPresence(isPlaying);
-      window.showToast?.(val ? "Discord Rich Presence saved ✓" : "Discord Rich Presence cleared.");
+      if (val) syncDiscordPresence(true, true);
+      else window.showToast?.("Discord Rich Presence cleared.");
     });
 
     // Live FM Radio chips & search

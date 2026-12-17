@@ -5,6 +5,7 @@ import os
 import re
 import socketserver
 import struct
+import threading
 import time
 import unicodedata
 import urllib.parse
@@ -747,6 +748,7 @@ class PersistentDiscordRPC:
     def __init__(self):
         self.pipe = None
         self.client_id = ""
+        self.lock = threading.Lock()
 
     def close(self):
         if self.pipe:
@@ -760,9 +762,22 @@ class PersistentDiscordRPC:
         raw = json.dumps(obj).encode("utf-8")
         self.pipe.write(struct.pack("<II", op, len(raw)) + raw)
 
-    def _connect(self, client_id: str) -> bool:
+    def _recv(self) -> dict:
+        hdr = self.pipe.read(8)
+        if len(hdr) < 8:
+            return {}
+        _, resp_len = struct.unpack("<II", hdr)
+        if resp_len <= 0:
+            return {}
+        data = self.pipe.read(resp_len)
+        try:
+            return json.loads(data.decode("utf-8", errors="replace"))
+        except Exception:
+            return {}
+
+    def _connect(self, client_id: str) -> tuple:
         if self.pipe and self.client_id == client_id:
-            return True
+            return True, "already connected"
         self.close()
         for idx in range(4):
             pipe_path = rf"\\.\pipe\discord-ipc-{idx}"
@@ -770,42 +785,53 @@ class PersistentDiscordRPC:
                 self.pipe = open(pipe_path, "r+b", buffering=0)
                 self.client_id = client_id
                 self._send(0, {"v": 1, "client_id": client_id})
-                hdr = self.pipe.read(8)
-                if len(hdr) == 8:
-                    _, resp_len = struct.unpack("<II", hdr)
-                    if resp_len > 0:
-                        self.pipe.read(resp_len)
-                return True
+                resp = self._recv()
+                if resp.get("evt") == "ERROR":
+                    msg = (resp.get("data") or {}).get("message") or "Invalid Discord Application ID"
+                    self.close()
+                    return False, msg
+                return True, "connected"
             except Exception:
                 self.close()
-        return False
+        return False, "Discord desktop app not detected"
 
-    def update(self, title: str, artist: str, playing: bool, client_id: str = "") -> bool:
+    def update(self, title: str, artist: str, playing: bool, client_id: str = "", cover: str = "") -> tuple:
         if os.name != "nt" or os.environ.get("PORT"):
-            return False
+            return False, "Windows desktop app only"
         cid = (client_id or DISCORD_CLIENT_ID).strip()
         if not cid:
-            return False
-        try:
-            if not self._connect(cid):
-                return False
-            activity = None
-            if playing and title:
-                activity = {
-                    "type": 2,  # 2 = Listening to
-                    "details": title[:120],
-                    "state": f"by {artist}"[:120] if artist else "haeFM",
-                    "timestamps": {"start": int(time.time())},
-                }
-            self._send(1, {
-                "cmd": "SET_ACTIVITY",
-                "args": {"pid": os.getpid(), "activity": activity},
-                "nonce": str(time.time()),
-            })
-            return True
-        except Exception:
-            self.close()
-            return False
+            return False, "Missing Discord Application ID"
+        with self.lock:
+            try:
+                ok, reason = self._connect(cid)
+                if not ok:
+                    return False, reason
+                activity = None
+                if playing and title:
+                    activity = {
+                        "type": 2,  # Listening to
+                        "details": title[:120],
+                        "state": f"by {artist}"[:120] if artist else "haeFM",
+                        "timestamps": {"start": int(time.time())},
+                    }
+                    if cover and cover.startswith("https://"):
+                        activity["assets"] = {
+                            "large_image": cover,
+                            "large_text": "haeFM — Personal Music Space",
+                        }
+                self._send(1, {
+                    "cmd": "SET_ACTIVITY",
+                    "args": {"pid": os.getpid(), "activity": activity},
+                    "nonce": str(time.time()),
+                })
+                resp = self._recv()
+                if resp.get("evt") == "ERROR":
+                    msg = (resp.get("data") or {}).get("message") or "Discord rejected activity"
+                    return False, msg
+                return True, "Active on Discord ✓"
+            except Exception as e:
+                self.close()
+                return False, str(e)
 
 
 DISCORD_RPC = PersistentDiscordRPC()
@@ -838,15 +864,16 @@ class AuraHandler(http.server.SimpleHTTPRequestHandler):
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length).decode("utf-8", errors="replace")) if length else {}
-                ok = DISCORD_RPC.update(
+                ok, detail = DISCORD_RPC.update(
                     str(body.get("title") or ""),
                     str(body.get("artist") or ""),
                     bool(body.get("playing")),
                     str(body.get("clientId") or ""),
+                    str(body.get("cover") or ""),
                 )
-                return self.send_json({"ok": ok})
-            except Exception:
-                return self.send_json({"ok": False})
+                return self.send_json({"ok": ok, "detail": detail})
+            except Exception as e:
+                return self.send_json({"ok": False, "detail": str(e)})
         self.send_error(404)
 
     def do_GET(self):
