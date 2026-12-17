@@ -94,6 +94,11 @@
           <i data-lucide="settings"></i>
           <span data-i18n="nav_settings">Settings</span>
         </button>
+        <button class="nav-item" id="btn-download-app">
+          <i data-lucide="download"></i>
+          <span data-i18n="nav_download_app">Download App</span>
+          <span class="badge-pill">Beta</span>
+        </button>
       </nav>
 
       <div class="sidebar-divider"></div>
@@ -928,6 +933,38 @@
     </div>
   </div>
 
+  <!-- ================= DOWNLOAD APP MODAL ================= -->
+  <div id="download-modal" class="modal hidden">
+    <div class="modal-card glass-panel">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+        <h3 style="margin:0" data-i18n="download_modal_title">Download haeFM App</h3>
+        <button id="btn-download-close" class="icon-btn-sm"><i data-lucide="x"></i></button>
+      </div>
+      <p class="settings-desc" data-i18n="download_modal_desc">
+        Install haeFM as a standalone desktop or mobile app — no browser tabs, full Flow Mode &amp; cloud sync.
+      </p>
+
+      <div class="oauth-stack" style="margin-top:12px">
+        <button id="btn-pwa-install" class="pill-btn accent-btn full-width hidden">
+          <i data-lucide="sparkles"></i>
+          <span data-i18n="btn_install_pwa">Install App Now (1-Click)</span>
+        </button>
+
+        <a href="/download/windows" download="haeFM-Windows-App.bat" class="pill-btn accent-btn full-width" style="text-decoration:none">
+          <i data-lucide="monitor-down"></i>
+          <span data-i18n="btn_download_win">Download for Windows (Beta)</span>
+        </a>
+      </div>
+
+      <div class="settings-card" style="margin-top:14px;padding:12px 14px">
+        <div style="font-size:12.5px;font-weight:700;margin-bottom:6px" data-i18n="ios_install_title">iPhone / iPad (iOS) &amp; Android</div>
+        <p class="settings-desc" style="margin:0;font-size:12px" data-i18n="ios_install_steps">
+          Open haeFM in Safari (iOS) or Chrome (Android) → tap Share (⬆️) or Menu (⋮) → choose "Add to Home Screen" / "Install App".
+        </p>
+      </div>
+    </div>
+  </div>
+
   <!-- ================= PLAYLIST MODAL ================= -->
   <div id="playlist-modal" class="modal hidden">
     <div class="modal-card glass-panel">
@@ -949,11 +986,11 @@
   <script src="https://www.youtube.com/iframe_api"></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/i18n.js?v=15"></script>
+  <script src="/i18n.js?v=20"></script>
   <script src="/effects.js?v=9"></script>
   <script src="/visualizer.js?v=19"></script>
   <script src="/studio.js?v=19"></script>
   <script src="/auth.js?v=10"></script>
-  <script src="/app.js?v=19"></script>
+  <script src="/app.js?v=20"></script>
 </body>
 </html>

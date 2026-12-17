@@ -845,6 +845,37 @@ class AuraHandler(http.server.SimpleHTTPRequestHandler):
                 pass
             return self.send_json({"found": False})
 
+        if parsed.path == "/download/windows":
+            host_hdr = self.headers.get("Host") or "haefm.onrender.com"
+            scheme = "https" if "onrender.com" in host_hdr else "http"
+            app_url = f"{scheme}://{host_hdr}"
+            bat_script = (
+                "@echo off\r\n"
+                "title haeFM Desktop App\r\n"
+                f"set APP_URL={app_url}\r\n"
+                "set PROFILE=%LOCALAPPDATA%\\haeFM_App_Profile\r\n"
+                "if exist \"%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe\" (\r\n"
+                "  start \"\" \"%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe\" --app=%APP_URL% --user-data-dir=\"%PROFILE%\" --window-size=1360,860\r\n"
+                "  exit /b\r\n"
+                ")\r\n"
+                "if exist \"%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe\" (\r\n"
+                "  start \"\" \"%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe\" --app=%APP_URL% --user-data-dir=\"%PROFILE%\" --window-size=1360,860\r\n"
+                "  exit /b\r\n"
+                ")\r\n"
+                "if exist \"%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe\" (\r\n"
+                "  start \"\" \"%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe\" --app=%APP_URL% --user-data-dir=\"%PROFILE%\" --window-size=1360,860\r\n"
+                "  exit /b\r\n"
+                ")\r\n"
+                "start \"\" %APP_URL%\r\n"
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", 'attachment; filename="haeFM-Windows-App.bat"')
+            self.send_header("Content-Length", str(len(bat_script)))
+            self.end_headers()
+            self.wfile.write(bat_script)
+            return
+
         if parsed.path == "/api/config":
             return self.send_json({
                 "supabaseUrl": os.environ.get("SUPABASE_URL", "").strip(),
