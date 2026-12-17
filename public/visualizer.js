@@ -25,26 +25,88 @@ window.AuraVisualizer = (() => {
   let audioCtx = null;
   let analyser = null;
   let sourceNode = null;
-  let bassFilter = null;
-  let midFilter = null;
-  let trebleFilter = null;
+  let eqFilters = []; // 5-band: 60Hz, 230Hz, 910Hz, 3600Hz, 14000Hz
+  let dryGain = null;
+  let wetGain = null;
+  let convolver = null;
+  let reverbAmount = Number(localStorage.getItem("haefm_reverb_v1") || "0");
   let currentEqPreset = localStorage.getItem("haefm_eq_v1") || "flat";
   let dataArray = new Uint8Array(128);
 
+  const EQ_BANDS = [
+    { freq: 60, type: "lowshelf", label: "60Hz" },
+    { freq: 230, type: "peaking", label: "230Hz" },
+    { freq: 910, type: "peaking", label: "910Hz" },
+    { freq: 3600, type: "peaking", label: "3.6kHz" },
+    { freq: 14000, type: "highshelf", label: "14kHz" },
+  ];
+
   const EQ_PRESETS = {
-    flat: { bass: 0, mid: 0, treble: 0 },
-    bass: { bass: 7.5, mid: -1.5, treble: 2.0 },
-    vocal: { bass: -2.0, mid: 5.5, treble: 3.0 },
-    lofi: { bass: 4.5, mid: 1.0, treble: -5.5 },
+    flat: [0, 0, 0, 0, 0],
+    bass: [7.5, 5.0, -1.5, 1.5, 2.5],
+    vocal: [-2.0, -0.5, 5.0, 4.0, 1.5],
+    lofi: [4.5, 2.5, 0.5, -4.0, -6.5],
+    pop: [2.5, 1.5, 2.5, 3.0, 2.0],
+    edm: [6.5, 4.0, -2.0, 3.5, 5.0],
+    ballad: [1.5, 2.0, 3.5, 2.0, 1.0],
+    acoustic: [2.0, 1.0, 2.5, 3.5, 4.0],
   };
 
+  let eqGains = (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("haefm_eq_gains_v1") || "null");
+      if (Array.isArray(saved) && saved.length === 5) return saved.map((n) => Math.max(-12, Math.min(12, Number(n) || 0)));
+    } catch (_) {}
+    return [...(EQ_PRESETS[currentEqPreset] || EQ_PRESETS.flat)];
+  })();
+
+  function syncEqFilters() {
+    eqFilters.forEach((f, idx) => {
+      if (f) f.gain.value = eqGains[idx] || 0;
+    });
+  }
+
   function applyEqGains(preset) {
-    currentEqPreset = EQ_PRESETS[preset] ? preset : "flat";
+    if (EQ_PRESETS[preset]) {
+      currentEqPreset = preset;
+      eqGains = [...EQ_PRESETS[preset]];
+    } else {
+      currentEqPreset = "custom";
+    }
     localStorage.setItem("haefm_eq_v1", currentEqPreset);
-    const g = EQ_PRESETS[currentEqPreset];
-    if (bassFilter) bassFilter.gain.value = g.bass;
-    if (midFilter) midFilter.gain.value = g.mid;
-    if (trebleFilter) trebleFilter.gain.value = g.treble;
+    localStorage.setItem("haefm_eq_gains_v1", JSON.stringify(eqGains));
+    syncEqFilters();
+  }
+
+  function setEqBand(index, gainDb) {
+    if (index < 0 || index >= 5) return;
+    eqGains[index] = Math.max(-12, Math.min(12, Number(gainDb) || 0));
+    currentEqPreset = "custom";
+    localStorage.setItem("haefm_eq_v1", "custom");
+    localStorage.setItem("haefm_eq_gains_v1", JSON.stringify(eqGains));
+    syncEqFilters();
+  }
+
+  function buildReverbImpulse(ctxAudio, duration = 2.6, decay = 2.4) {
+    const rate = ctxAudio.sampleRate;
+    const len = Math.floor(rate * duration);
+    const impulse = ctxAudio.createBuffer(2, len, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = impulse.getChannelData(ch);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+      }
+    }
+    return impulse;
+  }
+
+  function applyReverbMix(amount) {
+    reverbAmount = Math.max(0, Math.min(0.85, Number(amount) || 0));
+    localStorage.setItem("haefm_reverb_v1", String(reverbAmount));
+    if (dryGain && wetGain) {
+      dryGain.gain.value = 1 - reverbAmount * 0.35;
+      wetGain.gain.value = reverbAmount;
+    }
   }
 
   let simData = new Float32Array(64);
@@ -130,26 +192,36 @@ window.AuraVisualizer = (() => {
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.82;
 
-      bassFilter = audioCtx.createBiquadFilter();
-      bassFilter.type = "lowshelf";
-      bassFilter.frequency.value = 180;
+      eqFilters = EQ_BANDS.map((b, i) => {
+        const f = audioCtx.createBiquadFilter();
+        f.type = b.type;
+        f.frequency.value = b.freq;
+        if (b.type === "peaking") f.Q.value = 1.05;
+        f.gain.value = eqGains[i] || 0;
+        return f;
+      });
 
-      midFilter = audioCtx.createBiquadFilter();
-      midFilter.type = "peaking";
-      midFilter.frequency.value = 1200;
-      midFilter.Q.value = 1.0;
-
-      trebleFilter = audioCtx.createBiquadFilter();
-      trebleFilter.type = "highshelf";
-      trebleFilter.frequency.value = 4200;
+      dryGain = audioCtx.createGain();
+      wetGain = audioCtx.createGain();
+      convolver = audioCtx.createConvolver();
+      convolver.buffer = buildReverbImpulse(audioCtx, 2.6, 2.4);
 
       sourceNode = audioCtx.createMediaElementSource(audioEl);
-      sourceNode.connect(bassFilter);
-      bassFilter.connect(midFilter);
-      midFilter.connect(trebleFilter);
-      trebleFilter.connect(analyser);
+      let node = sourceNode;
+      eqFilters.forEach((f) => {
+        node.connect(f);
+        node = f;
+      });
+      // Split dry + lush reverb wet path into analyser -> destination
+      node.connect(dryGain);
+      dryGain.connect(analyser);
+      node.connect(convolver);
+      convolver.connect(wetGain);
+      wetGain.connect(analyser);
       analyser.connect(audioCtx.destination);
-      applyEqGains(currentEqPreset);
+
+      syncEqFilters();
+      applyReverbMix(reverbAmount);
       dataArray = new Uint8Array(analyser.frequencyBinCount);
     } catch (e) {
       console.warn("Web Audio API init skipped:", e);
@@ -663,6 +735,18 @@ window.AuraVisualizer = (() => {
     },
     getEQPreset() {
       return currentEqPreset;
+    },
+    setEQBand(index, gainDb) {
+      setEqBand(index, gainDb);
+    },
+    getEQBands() {
+      return [...eqGains];
+    },
+    setReverbAmount(amount) {
+      applyReverbMix(amount);
+    },
+    getReverbAmount() {
+      return reverbAmount;
     },
   };
 })();

@@ -42,6 +42,127 @@
   let sleepTimerInterval = null;
   let currentArtistTracks = [];
 
+  // Feature 2 & 3: Playback Speed, Chill FX (Slowed+Reverb / Nightcore), and Crossfade
+  let playbackSpeed = Math.max(0.75, Math.min(1.5, Number(localStorage.getItem("haefm_speed_v1") || "1") || 1));
+  let chillFxMode = localStorage.getItem("haefm_chill_fx_v1") || "normal"; // normal | slowed | nightcore
+  let crossfadeSec = Math.max(0, Math.min(10, Number(localStorage.getItem("haefm_crossfade_v1") || "0") || 0));
+  let crossfadeTriggeredForId = null;
+  let fadeInTimer = null;
+
+  // Feature 4: Recently Played History & Listening Stats
+  const HISTORY_KEY = "haefm_history_v1";
+  const STATS_KEY = "haefm_stats_v1";
+  let listeningHistory = [];
+  let listeningStats = { totalSeconds: 0, playCount: 0, tracks: {}, artists: {} };
+  try {
+    const h = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+    if (Array.isArray(h)) listeningHistory = h;
+    const s = JSON.parse(localStorage.getItem(STATS_KEY) || "null");
+    if (s && typeof s === "object") {
+      listeningStats = {
+        totalSeconds: Number(s.totalSeconds) || 0,
+        playCount: Number(s.playCount) || 0,
+        tracks: s.tracks || {},
+        artists: s.artists || {},
+      };
+    }
+  } catch (_) {}
+
+  function saveHistoryAndStats() {
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(listeningHistory.slice(0, 120)));
+      localStorage.setItem(STATS_KEY, JSON.stringify(listeningStats));
+    } catch (_) {}
+  }
+
+  function recordTrackPlay(track) {
+    if (!track || !track.id || track.source === "radio") return;
+    const entry = {
+      id: track.id,
+      title: track.title || "Unknown",
+      artist: track.artist || "Unknown",
+      cover: track.cover || "",
+      source: track.source,
+      videoId: track.videoId || "",
+      streamUrl: track.streamUrl || "",
+      duration: track.duration || 0,
+      durationText: track.durationText || "",
+      playedAt: Date.now(),
+    };
+    listeningHistory = [entry, ...listeningHistory.filter((x) => x.id !== entry.id)].slice(0, 120);
+    listeningStats.playCount = (listeningStats.playCount || 0) + 1;
+    const prevT = listeningStats.tracks[entry.id] || { count: 0, track: entry };
+    listeningStats.tracks[entry.id] = { count: prevT.count + 1, track: entry };
+    const cleanArtist = String(entry.artist || "").split(/,|&|feat\.|ft\./i)[0].trim();
+    if (cleanArtist && cleanArtist.toLowerCase() !== "unknown") {
+      listeningStats.artists[cleanArtist] = (listeningStats.artists[cleanArtist] || 0) + 1;
+    }
+    saveHistoryAndStats();
+    const badge = document.getElementById("history-count-badge");
+    if (badge) badge.textContent = String(listeningHistory.length);
+  }
+
+  function applyPlaybackSpeedAndFx() {
+    const preservePitch = chillFxMode === "normal";
+    try {
+      audioEl.preservesPitch = preservePitch;
+      audioEl.webkitPreservesPitch = preservePitch;
+      audioEl.mozPreservesPitch = preservePitch;
+      audioEl.playbackRate = playbackSpeed;
+    } catch (_) {}
+    if (ytReady && ytPlayer && typeof ytPlayer.setPlaybackRate === "function") {
+      try {
+        // YouTube supports 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2
+        const allowed = [0.75, 1, 1.25, 1.5];
+        const nearest = allowed.reduce((a, b) => (Math.abs(b - playbackSpeed) < Math.abs(a - playbackSpeed) ? b : a));
+        ytPlayer.setPlaybackRate(nearest);
+      } catch (_) {}
+    }
+  }
+
+  function setEffectiveVolume(pct) {
+    const clamped = muted ? 0 : Math.max(0, Math.min(100, pct));
+    audioEl.volume = clamped / 100;
+    if (ytReady && ytPlayer && typeof ytPlayer.setVolume === "function") {
+      try { ytPlayer.setVolume(Math.round(clamped)); } catch (_) {}
+    }
+  }
+
+  function startFadeInIfCrossfade() {
+    if (fadeInTimer) { clearInterval(fadeInTimer); fadeInTimer = null; }
+    if (crossfadeSec <= 0 || muted) {
+      setEffectiveVolume(volume);
+      return;
+    }
+    const steps = 16;
+    const stepMs = Math.max(50, Math.min(160, (Math.min(crossfadeSec, 3.5) * 1000) / steps));
+    let i = 1;
+    setEffectiveVolume(Math.max(5, volume * 0.12));
+    fadeInTimer = setInterval(() => {
+      i++;
+      const frac = Math.min(1, i / steps);
+      setEffectiveVolume(volume * frac);
+      if (frac >= 1) {
+        clearInterval(fadeInTimer);
+        fadeInTimer = null;
+      }
+    }, stepMs);
+  }
+
+  function playTrackNext(track) {
+    if (!track) return;
+    const existingIdx = queue.findIndex((q) => q.id === track.id);
+    if (existingIdx !== -1 && existingIdx !== queueIndex) {
+      queue.splice(existingIdx, 1);
+      if (existingIdx < queueIndex) queueIndex--;
+    }
+    const insertAt = queueIndex >= 0 ? queueIndex + 1 : 0;
+    queue.splice(insertAt, 0, track);
+    renderQueue();
+    const isVi = (localStorage.getItem("haefm_lang") || "en") === "vi";
+    window.showToast?.(isVi ? `Sẽ phát tiếp theo: "${track.title}" ✓` : `Up next: "${track.title}" ✓`);
+  }
+
   async function syncDiscordPresence(playing, showStatus = false) {
     if (!["127.0.0.1", "localhost"].includes(window.location.hostname)) return;
     const clientId = (localStorage.getItem("haefm_discord_id_v1") || "").trim();
@@ -325,6 +446,8 @@
     }
 
     currentTrack = track;
+    crossfadeTriggeredForId = null;
+    recordTrackPlay(track);
     updateNowPlayingUI(track);
     updateMediaSession(track);
     window.AuraStudio.shiftMeshFromTrackSeed(track.title + track.artist);
@@ -344,9 +467,10 @@
       if (muted) ytPlayer.mute();
       else {
         ytPlayer.unMute();
-        ytPlayer.setVolume(volume);
+        startFadeInIfCrossfade();
       }
       ytPlayer.playVideo();
+      setTimeout(applyPlaybackSpeedAndFx, 300);
       setPlayingUI(true, false);
     } else {
       if (ytReady && ytPlayer && typeof ytPlayer.pauseVideo === "function") {
@@ -359,7 +483,7 @@
         window.AuraVisualizer.connectAudioElement(audioEl);
         window.AuraVisualizer.resumeAudioContext();
       }
-      audioEl.volume = muted ? 0 : volume / 100;
+      startFadeInIfCrossfade();
 
       const isHls = track.source === "radio" && /\.m3u8(\?|$)/i.test(track.streamUrl || "");
       if (isHls && window.Hls && window.Hls.isSupported() && !audioEl.canPlayType("application/vnd.apple.mpegurl")) {
@@ -377,6 +501,7 @@
         });
       } else {
         audioEl.src = track.streamUrl;
+        applyPlaybackSpeedAndFx();
         audioEl.play().catch(() => {
           window.showToast?.("Tap Play to start audio.");
         });
@@ -552,11 +677,42 @@
     updateLikeButtonState();
   }
 
-  // Progress & Synced Lyrics Tick Loop
+  // Progress, Crossfade, Listening Time & Synced Lyrics Tick Loop
+  let statTickAcc = 0;
   setInterval(() => {
     if (!currentTrack) return;
     const cur = getCurrentTime();
     const dur = getDuration();
+
+    if (isPlaying) {
+      statTickAcc += 0.25;
+      if (statTickAcc >= 5) {
+        listeningStats.totalSeconds = (listeningStats.totalSeconds || 0) + 5;
+        statTickAcc = 0;
+        saveHistoryAndStats();
+      }
+    }
+
+    // Smooth Crossfade near end of track
+    if (
+      crossfadeSec > 0 &&
+      isPlaying &&
+      !muted &&
+      dur > crossfadeSec + 5 &&
+      currentTrack.source !== "radio" &&
+      repeatMode !== "one"
+    ) {
+      const remaining = dur - cur;
+      if (remaining > 0 && remaining <= crossfadeSec) {
+        const ratio = Math.max(0.08, remaining / crossfadeSec);
+        setEffectiveVolume(volume * ratio);
+        if (remaining <= 0.65 && crossfadeTriggeredForId !== currentTrack.id) {
+          crossfadeTriggeredForId = currentTrack.id;
+          handleTrackEnded();
+          return;
+        }
+      }
+    }
 
     if (!isSeeking && dur > 0) {
       const pct = Math.min(1, Math.max(0, cur / dur));
@@ -890,6 +1046,9 @@
         </div>
         <div class="track-row-dur">${escHtml(t.durationText || formatTime(t.duration))}</div>
         <div class="track-row-actions">
+          <button type="button" class="icon-btn-sm btn-row-play-next" title="Phát tiếp theo / Play Next">
+            <i data-lucide="list-start"></i>
+          </button>
           <button type="button" class="icon-btn-sm btn-row-like ${isLiked(t.id) ? "active" : ""}" title="Yêu thích">
             <i data-lucide="heart"></i>
           </button>
@@ -926,6 +1085,11 @@
         }
         playTrack(track, tracks);
       };
+      row.querySelector(".btn-row-play-next")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        playTrackNext(track);
+      });
       row.querySelector(".btn-row-like").onclick = (e) => {
         e.stopPropagation();
         e.preventDefault();
@@ -1236,7 +1400,8 @@
     el.innerHTML = queue
       .map(
         (t, i) => `
-      <div class="track-row ${i === queueIndex ? "playing" : ""}" style="grid-template-columns:38px minmax(0,1fr)" data-q-idx="${i}">
+      <div class="track-row queue-drag-row ${i === queueIndex ? "playing" : ""}" draggable="true" style="grid-template-columns:16px 38px minmax(0,1fr)" data-q-idx="${i}">
+        <span class="queue-grip" title="Drag to reorder">⋮⋮</span>
         <img src="${escHtml(t.cover || getFallbackCover())}" style="width:38px;height:38px" alt="" />
         <div class="track-row-meta">
           <div class="track-row-title" style="font-size:13px">${escHtml(t.title)}</div>
@@ -1245,6 +1410,8 @@
       </div>`
       )
       .join("");
+
+    let dragFromIdx = -1;
     el.querySelectorAll("[data-q-idx]").forEach((row) => {
       row.onclick = () => {
         const nextIdx = Number(row.dataset.qIdx);
@@ -1256,6 +1423,80 @@
         queueIndex = nextIdx;
         playTrack(target, false);
       };
+      row.addEventListener("dragstart", (e) => {
+        dragFromIdx = Number(row.dataset.qIdx);
+        row.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+      });
+      row.addEventListener("dragend", () => {
+        row.classList.remove("dragging");
+        el.querySelectorAll(".drag-over").forEach((r) => r.classList.remove("drag-over"));
+      });
+      row.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        row.classList.add("drag-over");
+      });
+      row.addEventListener("dragleave", () => row.classList.remove("drag-over"));
+      row.addEventListener("drop", (e) => {
+        e.preventDefault();
+        row.classList.remove("drag-over");
+        const toIdx = Number(row.dataset.qIdx);
+        if (dragFromIdx < 0 || toIdx < 0 || dragFromIdx === toIdx) return;
+        const playingId = currentTrack?.id;
+        const [moved] = queue.splice(dragFromIdx, 1);
+        queue.splice(toIdx, 0, moved);
+        if (playingId) {
+          const newIdx = queue.findIndex((q) => q.id === playingId);
+          if (newIdx !== -1) queueIndex = newIdx;
+        }
+        renderQueue();
+      });
+    });
+  }
+
+  function renderHistoryAndStatsView() {
+    const isVi = (localStorage.getItem("haefm_lang") || "en") === "vi";
+    const totalMins = Math.floor((listeningStats.totalSeconds || 0) / 60);
+    const hrs = Math.floor(totalMins / 60);
+    const mins = totalMins % 60;
+    const timeStr = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+    const elTime = document.getElementById("stat-total-time");
+    const elPlays = document.getElementById("stat-total-plays");
+    const elTopArt = document.getElementById("stat-top-artist");
+    if (elTime) elTime.textContent = timeStr;
+    if (elPlays) elPlays.textContent = String(listeningStats.playCount || 0);
+
+    const topArtists = Object.entries(listeningStats.artists || {})
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8);
+    if (elTopArt) elTopArt.textContent = topArtists[0]?.[0] || "—";
+
+    const artistBox = document.getElementById("stats-top-artists");
+    if (artistBox) {
+      artistBox.innerHTML = topArtists.length
+        ? topArtists
+            .map(
+              ([name, count]) =>
+                `<button class="vibe-chip stat-artist-chip" data-artist-name="${escHtml(name)}">${escHtml(name)} <span style="opacity:0.65">(${count})</span></button>`
+            )
+            .join("")
+        : `<span style="color:var(--text-muted);font-size:13px">${isVi ? "Hãy nghe vài bài hát để xem thống kê nghệ sĩ!" : "Play a few tracks to see your top artists!"}</span>`;
+      artistBox.querySelectorAll(".stat-artist-chip").forEach((btn) => {
+        btn.onclick = () => openArtistPage(btn.dataset.artistName);
+      });
+    }
+
+    const topTracks = Object.values(listeningStats.tracks || {})
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10)
+      .map((x) => x.track);
+    renderTrackList("stats-top-tracks", topTracks, {
+      ranked: true,
+      emptyText: isVi ? "Chưa có thống kê bài hát nghe nhiều." : "No top tracks yet.",
+    });
+
+    renderTrackList("history-tracks-list", listeningHistory, {
+      emptyText: isVi ? "Chưa có lịch sử nghe gần đây." : "No recently played tracks yet.",
     });
   }
 
@@ -1413,6 +1654,9 @@
     if (viewName === "radio" && !radioLoaded) {
       loadRadioStations("vn");
     }
+    if (viewName === "history") {
+      renderHistoryAndStatsView();
+    }
 
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.view === viewName);
@@ -1474,14 +1718,111 @@
 
     document.getElementById("btn-sleep-timer")?.addEventListener("click", openSleepTimerModal);
 
+    // 5-Band Custom Audio EQ (Presets + Individual Sliders)
     const eqSaved = window.AuraVisualizer?.getEQPreset?.() || "flat";
+    const eqSliders = document.querySelectorAll("#eq-5band-sliders input[data-eq-band]");
+    function syncEqSlidersUI() {
+      const bands = window.AuraVisualizer?.getEQBands?.() || [0, 0, 0, 0, 0];
+      eqSliders.forEach((sl) => {
+        const idx = Number(sl.dataset.eqBand);
+        const val = bands[idx] || 0;
+        sl.value = val;
+        const lbl = document.getElementById(`eq-val-${idx}`);
+        if (lbl) lbl.textContent = `${val > 0 ? "+" : ""}${Number(val).toFixed(1)} dB`;
+      });
+    }
     document.querySelectorAll("#eq-preset-selector button").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.eq === eqSaved);
       btn.onclick = () => {
         document.querySelectorAll("#eq-preset-selector button").forEach((b) => b.classList.toggle("active", b === btn));
         window.AuraVisualizer?.setEQPreset?.(btn.dataset.eq);
+        syncEqSlidersUI();
         window.showToast?.(`Audio EQ: ${btn.textContent.trim()}`);
       };
+    });
+    eqSliders.forEach((sl) => {
+      sl.addEventListener("input", () => {
+        const idx = Number(sl.dataset.eqBand);
+        const val = Number(sl.value);
+        window.AuraVisualizer?.setEQBand?.(idx, val);
+        document.querySelectorAll("#eq-preset-selector button").forEach((b) => b.classList.remove("active"));
+        const lbl = document.getElementById(`eq-val-${idx}`);
+        if (lbl) lbl.textContent = `${val > 0 ? "+" : ""}${val.toFixed(1)} dB`;
+      });
+    });
+    syncEqSlidersUI();
+
+    // Feature 2: Chill FX (Normal / Slowed+Reverb / Nightcore) & Playback Speed Slider
+    const speedSlider = document.getElementById("speed-slider");
+    const speedValEl = document.getElementById("speed-val");
+    const reverbSlider = document.getElementById("reverb-slider");
+    const reverbValEl = document.getElementById("reverb-val");
+    function syncSpeedAndFxUI() {
+      if (speedSlider) speedSlider.value = playbackSpeed;
+      if (speedValEl) speedValEl.textContent = `${playbackSpeed.toFixed(2)}x`;
+      const rev = window.AuraVisualizer?.getReverbAmount?.() || 0;
+      if (reverbSlider) reverbSlider.value = Math.round(rev * 100);
+      if (reverbValEl) reverbValEl.textContent = `${Math.round(rev * 100)}%`;
+      document.querySelectorAll("#chill-fx-selector button").forEach((b) => {
+        b.classList.toggle("active", b.dataset.fx === chillFxMode);
+      });
+    }
+    document.querySelectorAll("#chill-fx-selector button").forEach((btn) => {
+      btn.onclick = () => {
+        chillFxMode = btn.dataset.fx || "normal";
+        localStorage.setItem("haefm_chill_fx_v1", chillFxMode);
+        if (chillFxMode === "slowed") {
+          playbackSpeed = 0.85;
+          window.AuraVisualizer?.setReverbAmount?.(0.45);
+        } else if (chillFxMode === "nightcore") {
+          playbackSpeed = 1.25;
+          window.AuraVisualizer?.setReverbAmount?.(0.08);
+        } else {
+          playbackSpeed = 1.0;
+          window.AuraVisualizer?.setReverbAmount?.(0);
+        }
+        localStorage.setItem("haefm_speed_v1", String(playbackSpeed));
+        applyPlaybackSpeedAndFx();
+        syncSpeedAndFxUI();
+        window.showToast?.(`Chill FX: ${btn.textContent.trim()} ✓`);
+      };
+    });
+    speedSlider?.addEventListener("input", () => {
+      playbackSpeed = Number(speedSlider.value) || 1;
+      localStorage.setItem("haefm_speed_v1", String(playbackSpeed));
+      applyPlaybackSpeedAndFx();
+      if (speedValEl) speedValEl.textContent = `${playbackSpeed.toFixed(2)}x`;
+    });
+    reverbSlider?.addEventListener("input", () => {
+      const pct = Number(reverbSlider.value) || 0;
+      window.AuraVisualizer?.setReverbAmount?.(pct / 100);
+      if (reverbValEl) reverbValEl.textContent = `${pct}%`;
+    });
+    syncSpeedAndFxUI();
+
+    // Feature 3: Smooth Crossfade Slider (0-10s)
+    const cfSlider = document.getElementById("crossfade-slider");
+    const cfValEl = document.getElementById("crossfade-val");
+    if (cfSlider) {
+      cfSlider.value = crossfadeSec;
+      if (cfValEl) cfValEl.textContent = crossfadeSec > 0 ? `${crossfadeSec}s` : "Off";
+      cfSlider.addEventListener("input", () => {
+        crossfadeSec = Number(cfSlider.value) || 0;
+        localStorage.setItem("haefm_crossfade_v1", String(crossfadeSec));
+        if (cfValEl) cfValEl.textContent = crossfadeSec > 0 ? `${crossfadeSec}s` : "Off";
+      });
+    }
+
+    // Feature 4: Clear Listening History button & initial badge
+    const histBadge = document.getElementById("history-count-badge");
+    if (histBadge) histBadge.textContent = String(listeningHistory.length);
+    document.getElementById("btn-clear-history")?.addEventListener("click", () => {
+      listeningHistory = [];
+      listeningStats = { totalSeconds: 0, playCount: 0, tracks: {}, artists: {} };
+      saveHistoryAndStats();
+      if (histBadge) histBadge.textContent = "0";
+      renderHistoryAndStatsView();
+      window.showToast?.("Listening history cleared.");
     });
 
     const netBanner = document.getElementById("net-banner");
