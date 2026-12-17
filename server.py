@@ -720,7 +720,7 @@ def search_lyrics(track: str, artist: str = "") -> dict:
     }
 
 
-DISCORD_CLIENT_ID = os.environ.get("DISCORD_CLIENT_ID", "").strip()
+DISCORD_CLIENT_ID = os.environ.get("DISCORD_CLIENT_ID", "1583029685930037260").strip()
 REMOTE_CONFIG_CACHE = None
 
 
@@ -795,7 +795,7 @@ class PersistentDiscordRPC:
                 self.close()
         return False, "Discord desktop app not detected"
 
-    def update(self, title: str, artist: str, playing: bool, client_id: str = "", cover: str = "") -> tuple:
+    def update(self, title: str, artist: str, playing: bool, client_id: str = "", cover: str = "", elapsed: float = 0.0, duration: float = 0.0) -> tuple:
         if os.name != "nt" or os.environ.get("PORT"):
             return False, "Windows desktop app only"
         cid = (client_id or DISCORD_CLIENT_ID).strip()
@@ -808,11 +808,17 @@ class PersistentDiscordRPC:
                     return False, reason
                 activity = None
                 if playing and title:
+                    now = int(time.time())
+                    el = max(0, int(elapsed or 0))
+                    dur = max(0, int(duration or 0))
+                    timestamps = {"start": now - el}
+                    if dur > 1 and dur > el:
+                        timestamps["end"] = now + (dur - el)
                     activity = {
                         "type": 2,  # Listening to
                         "details": title[:120],
-                        "state": f"by {artist}"[:120] if artist else "haeFM",
-                        "timestamps": {"start": int(time.time())},
+                        "state": (artist or "haeFM")[:120],
+                        "timestamps": timestamps,
                     }
                     if cover and cover.startswith("https://"):
                         activity["assets"] = {
@@ -870,6 +876,8 @@ class AuraHandler(http.server.SimpleHTTPRequestHandler):
                     bool(body.get("playing")),
                     str(body.get("clientId") or ""),
                     str(body.get("cover") or ""),
+                    float(body.get("elapsed") or 0),
+                    float(body.get("duration") or 0),
                 )
                 return self.send_json({"ok": ok, "detail": detail})
             except Exception as e:

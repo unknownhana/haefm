@@ -45,7 +45,6 @@
   async function syncDiscordPresence(playing, showStatus = false) {
     if (!["127.0.0.1", "localhost"].includes(window.location.hostname)) return;
     const clientId = (localStorage.getItem("haefm_discord_id_v1") || "").trim();
-    if (!clientId) return;
     try {
       const res = await fetch("/api/discord", {
         method: "POST",
@@ -55,6 +54,8 @@
           artist: currentTrack?.artist || "Personal Music Space",
           cover: currentTrack?.cover || "",
           playing: Boolean(playing),
+          elapsed: Math.floor(getCurrentTime() || 0),
+          duration: Math.floor(getDuration() || 0),
           clientId,
         }),
       });
@@ -514,6 +515,7 @@
     } else {
       audioEl.currentTime = sec;
     }
+    if (isPlaying) setTimeout(() => syncDiscordPresence(true), 250);
   }
 
   function updateNowPlayingUI(track) {
@@ -1497,8 +1499,7 @@
     document.getElementById("btn-save-discord-id")?.addEventListener("click", () => {
       const val = (discordInput?.value || "").trim();
       localStorage.setItem("haefm_discord_id_v1", val);
-      if (val) syncDiscordPresence(true, true);
-      else window.showToast?.("Discord Rich Presence cleared.");
+      syncDiscordPresence(isPlaying || true, true);
     });
 
     // Live FM Radio chips & search
