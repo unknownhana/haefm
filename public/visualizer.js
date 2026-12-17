@@ -1,11 +1,10 @@
-// Real-time Web Audio API + Cozy 2D Generative Audio Visualizer (GPU-Optimized, Zero shadowBlur)
+// Real-time Web Audio API + Cozy 2D Generative Audio Visualizer (Ultra-Low GPU: Dirty-Rect + Zero shadowBlur + Zero lighter read-back)
 window.AuraVisualizer = (() => {
   const canvas = document.getElementById("visualizer-canvas");
   const ctx = canvas.getContext("2d", { alpha: true });
 
   let width = 0;
   let height = 0;
-  let dpr = 1;
   let style = "bars"; // none | bars | wave | ring | mirror
   let opacity = 0.75;
   let accentRGB = "30, 215, 96";
@@ -21,6 +20,7 @@ window.AuraVisualizer = (() => {
   let rafId = 0;
   let lastFrameTime = 0;
   let idleFramesLeft = 0;
+  let needsFullClear = true;
 
   let audioCtx = null;
   let analyser = null;
@@ -111,13 +111,10 @@ window.AuraVisualizer = (() => {
   }
 
   function resize() {
-    // Cap DPR at 1.25 (1.0 in Eco Mode) — visually sharp for soft glow waves, cuts GPU fill-rate by ~60%
-    dpr = ecoMode ? 1 : Math.min(window.devicePixelRatio || 1, 1.25);
-    width = window.innerWidth;
-    height = window.innerHeight;
-    canvas.width = Math.floor(width * dpr);
-    canvas.height = Math.floor(height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 1x native display pixels: indistinguishable for glowing waves/bars, cuts GPU pixel fill by 36-75%
+    width = canvas.width = window.innerWidth;
+    height = canvas.height = window.innerHeight;
+    needsFullClear = true;
     if (style !== "none" && windowActive) {
       idleFramesLeft = Math.max(idleFramesLeft, 2);
       ensureLoop();
@@ -207,7 +204,7 @@ window.AuraVisualizer = (() => {
     return simData;
   }
 
-  // 1. GLOW BARS (Shared vertical gradient + fast 2-layer glow, ZERO ctx.shadowBlur!)
+  // 1. GLOW BARS (Batched paths + shared gradients + dirty-rect clearing)
   function drawGlowBars(spec) {
     const barCount = Math.min(48, Math.max(24, Math.floor(width / 28)));
     const totalW = Math.min(width * 0.92, barCount * 22);
@@ -217,7 +214,6 @@ window.AuraVisualizer = (() => {
     const baseY = height - 88;
     const maxH = Math.min(230, height * 0.28);
 
-    // Build shared vertical gradients ONCE per frame instead of 100+ times
     const barGrad = ctx.createLinearGradient(0, baseY - maxH, 0, baseY);
     barGrad.addColorStop(0, rgba(palette.pastel, 0.96));
     barGrad.addColorStop(0.5, rgba(palette.primary, 0.88));
@@ -227,61 +223,59 @@ window.AuraVisualizer = (() => {
     refGrad.addColorStop(0, rgba(palette.primary, 0.24));
     refGrad.addColorStop(1, rgba(palette.primary, 0));
 
-    const glowFill = rgba(palette.primary, 0.22);
-    const peakFill = rgba(palette.pastel, 0.94);
-
-    ctx.save();
+    // Precompute bar geometry once
+    const xs = new Float32Array(barCount);
+    const hs = new Float32Array(barCount);
+    const pks = new Float32Array(barCount);
     for (let i = 0; i < barCount; i++) {
       const idx = Math.floor((Math.abs(i - (barCount - 1) / 2) / ((barCount - 1) / 2)) * 44);
-      const v = spec[idx];
-      const p = peaks[idx];
-      const h = Math.max(6, v * maxH);
-      const x = startX + i * step + (step - barW) / 2;
-      const y = baseY - h;
-
-      // Fast outer soft halo (replaces expensive shadowBlur)
-      ctx.fillStyle = glowFill;
-      ctx.beginPath();
-      ctx.roundRect(x - 3, y - 3, barW + 6, h + 4, (barW + 6) / 2);
-      ctx.fill();
-
-      // Main rounded glowing pill bar
-      ctx.fillStyle = barGrad;
-      ctx.beginPath();
-      ctx.roundRect(x, y, barW, h, barW / 2);
-      ctx.fill();
-
-      // Floating peak-hold dot
-      const peakY = baseY - Math.max(10, p * maxH) - 7;
-      ctx.fillStyle = peakFill;
-      ctx.beginPath();
-      ctx.arc(x + barW / 2, peakY, Math.max(2.2, barW * 0.34), 0, Math.PI * 2);
-      ctx.fill();
-
-      // Soft mirror reflection underneath
-      const refH = h * 0.32;
-      ctx.fillStyle = refGrad;
-      ctx.beginPath();
-      ctx.roundRect(x, baseY + 4, barW, refH, barW / 2);
-      ctx.fill();
+      xs[i] = startX + i * step + (step - barW) / 2;
+      hs[i] = Math.max(6, spec[idx] * maxH);
+      pks[i] = baseY - Math.max(10, peaks[idx] * maxH) - 7;
     }
-    ctx.restore();
+
+    // 4 batched fill() calls total for all 48 bars instead of 192 draw calls!
+    ctx.fillStyle = rgba(palette.primary, 0.22);
+    ctx.beginPath();
+    for (let i = 0; i < barCount; i++) {
+      ctx.roundRect(xs[i] - 3, baseY - hs[i] - 3, barW + 6, hs[i] + 4, (barW + 6) / 2);
+    }
+    ctx.fill();
+
+    ctx.fillStyle = barGrad;
+    ctx.beginPath();
+    for (let i = 0; i < barCount; i++) {
+      ctx.roundRect(xs[i], baseY - hs[i], barW, hs[i], barW / 2);
+    }
+    ctx.fill();
+
+    ctx.fillStyle = rgba(palette.pastel, 0.94);
+    const dotR = Math.max(2.2, barW * 0.34);
+    ctx.beginPath();
+    for (let i = 0; i < barCount; i++) {
+      ctx.moveTo(xs[i] + barW / 2 + dotR, pks[i]);
+      ctx.arc(xs[i] + barW / 2, pks[i], dotR, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    ctx.fillStyle = refGrad;
+    ctx.beginPath();
+    for (let i = 0; i < barCount; i++) {
+      ctx.roundRect(xs[i], baseY + 4, barW, hs[i] * 0.32, barW / 2);
+    }
+    ctx.fill();
   }
 
-  // 2. AURORA SILK (2-pass additive glow strokes, ZERO shadowBlur)
+  // 2. AURORA SILK (3 silky luminous ribbons, fast source-over blending — ZERO lighter read-back!)
   function drawAuroraSilk(spec) {
     const baseY = height * 0.72;
     const layers = [
-      { color: palette.secondary, amp: 135, speed: 0.72, freq: 1.5, phase: 0.0, alpha: 0.34, width: 2.0 },
-      { color: palette.primary, amp: 165, speed: 0.95, freq: 2.1, phase: 1.4, alpha: 0.48, width: 2.6 },
-      { color: palette.pastel, amp: 115, speed: 1.25, freq: 2.8, phase: 2.8, alpha: 0.42, width: 2.2 },
-      { color: palette.primary, amp: 85, speed: 1.55, freq: 3.4, phase: 4.1, alpha: 0.65, width: 1.8 },
+      { color: palette.secondary, amp: 135, speed: 0.74, freq: 1.5, phase: 0.0, alpha: 0.38, width: 2.2 },
+      { color: palette.primary, amp: 162, speed: 0.98, freq: 2.1, phase: 1.4, alpha: 0.52, width: 2.6 },
+      { color: palette.pastel, amp: 112, speed: 1.32, freq: 2.8, phase: 2.8, alpha: 0.62, width: 2.0 },
     ];
 
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-
-    const pts = ecoMode ? 44 : 60;
+    const pts = ecoMode ? 40 : 54;
     layers.forEach((layer, li) => {
       const points = [];
       for (let i = 0; i <= pts; i++) {
@@ -299,7 +293,7 @@ window.AuraVisualizer = (() => {
         points.push([x, baseY + waveY + subWave]);
       }
 
-      // Soft translucent fill under silk curve
+      // Soft translucent fill under silk curve (fast source-over)
       ctx.beginPath();
       ctx.moveTo(0, height);
       ctx.lineTo(points[0][0], points[0][1]);
@@ -312,13 +306,13 @@ window.AuraVisualizer = (() => {
       ctx.closePath();
 
       const fillGrad = ctx.createLinearGradient(0, baseY - layer.amp, 0, height);
-      fillGrad.addColorStop(0, rgba(layer.color, layer.alpha * 0.52));
-      fillGrad.addColorStop(0.65, rgba(layer.color, layer.alpha * 0.14));
+      fillGrad.addColorStop(0, rgba(layer.color, layer.alpha * 0.42));
+      fillGrad.addColorStop(0.6, rgba(layer.color, layer.alpha * 0.12));
       fillGrad.addColorStop(1, rgba(layer.color, 0));
       ctx.fillStyle = fillGrad;
       ctx.fill();
 
-      // 2-pass glowing silk stroke (wide soft aura + crisp core, zero shadowBlur)
+      // 2-pass luminous silk crest (wide soft halo + bright core)
       ctx.beginPath();
       ctx.moveTo(points[0][0], points[0][1]);
       for (let i = 1; i < points.length; i++) {
@@ -326,29 +320,28 @@ window.AuraVisualizer = (() => {
         const yc = (points[i - 1][1] + points[i][1]) / 2;
         ctx.quadraticCurveTo(points[i - 1][0], points[i - 1][1], xc, yc);
       }
-      ctx.strokeStyle = rgba(layer.color, layer.alpha * 0.35);
+      ctx.strokeStyle = rgba(layer.color, layer.alpha * 0.34);
       ctx.lineWidth = layer.width + 6;
       ctx.stroke();
 
-      ctx.strokeStyle = rgba(layer.color, Math.min(1, layer.alpha + 0.35));
+      ctx.strokeStyle = rgba(layer.color, Math.min(1, layer.alpha + 0.32));
       ctx.lineWidth = layer.width;
       ctx.stroke();
 
       if (li === 2 && isPlaying) {
-        ctx.fillStyle = rgba(palette.pastel, 0.85);
+        ctx.fillStyle = rgba(palette.pastel, 0.88);
+        ctx.beginPath();
         for (let i = 8; i < points.length - 8; i += 6) {
           const r = 1.6 + spec[i % 48] * 2.4;
-          ctx.beginPath();
+          ctx.moveTo(points[i][0] + r, points[i][1] - 4);
           ctx.arc(points[i][0], points[i][1] - 4, r, 0, Math.PI * 2);
-          ctx.fill();
         }
+        ctx.fill();
       }
     });
-
-    ctx.restore();
   }
 
-  // 3. HALO PULSE (Zero shadowBlur, additive radial glow)
+  // 3. HALO PULSE (Fast source-over + batched petals & sparks)
   function drawHaloPulse(spec) {
     let cx = width / 2;
     let cy = height * 0.46;
@@ -367,12 +360,9 @@ window.AuraVisualizer = (() => {
 
     const pulseR = baseR + smoothBass * 14;
 
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-
     const aura = ctx.createRadialGradient(cx, cy, baseR * 0.65, cx, cy, pulseR + 125);
-    aura.addColorStop(0, rgba(palette.primary, 0.24 + smoothBass * 0.22));
-    aura.addColorStop(0.55, rgba(palette.secondary, 0.1 + smoothBass * 0.12));
+    aura.addColorStop(0, rgba(palette.primary, 0.24 + smoothBass * 0.2));
+    aura.addColorStop(0.55, rgba(palette.secondary, 0.1 + smoothBass * 0.1));
     aura.addColorStop(1, rgba(palette.primary, 0));
     ctx.fillStyle = aura;
     ctx.beginPath();
@@ -404,16 +394,15 @@ window.AuraVisualizer = (() => {
     ctx.closePath();
     ctx.fillStyle = rgba(palette.primary, 0.1);
     ctx.fill();
-    ctx.strokeStyle = rgba(palette.pastel, 0.26);
+    ctx.strokeStyle = rgba(palette.pastel, 0.28);
     ctx.lineWidth = 7;
     ctx.stroke();
-    ctx.strokeStyle = rgba(palette.pastel, 0.78);
+    ctx.strokeStyle = rgba(palette.pastel, 0.82);
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    // Radial petals using a single radial gradient
     const petalGrad = ctx.createRadialGradient(cx, cy, pulseR, cx, cy, pulseR + 82);
-    petalGrad.addColorStop(0, rgba(palette.secondary, 0.4));
+    petalGrad.addColorStop(0, rgba(palette.secondary, 0.42));
     petalGrad.addColorStop(0.55, rgba(palette.primary, 0.88));
     petalGrad.addColorStop(1, rgba(palette.pastel, 0.98));
 
@@ -433,7 +422,7 @@ window.AuraVisualizer = (() => {
     }
     ctx.stroke();
 
-    if (isPlaying && smoothBass > 0.24 && ringSparks.length < 36 && Math.random() < 0.4) {
+    if (isPlaying && smoothBass > 0.24 && ringSparks.length < 32 && Math.random() < 0.4) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 0.7 + Math.random() * 1.4 + smoothBass * 1.6;
       ringSparks.push({
@@ -444,29 +433,30 @@ window.AuraVisualizer = (() => {
         r: 1.5 + Math.random() * 2.5,
         life: 1,
         decay: 0.015 + Math.random() * 0.015,
-        color: Math.random() > 0.4 ? palette.pastel : palette.secondary,
       });
     }
 
-    for (let i = ringSparks.length - 1; i >= 0; i--) {
-      const s = ringSparks[i];
-      s.x += s.vx;
-      s.y += s.vy;
-      s.life -= s.decay;
-      if (s.life <= 0) {
-        ringSparks.splice(i, 1);
-        continue;
-      }
-      ctx.fillStyle = rgba(s.color, s.life * 0.9);
+    if (ringSparks.length) {
+      ctx.fillStyle = rgba(palette.pastel, 0.88);
       ctx.beginPath();
-      ctx.arc(s.x, s.y, s.r * s.life, 0, Math.PI * 2);
+      for (let i = ringSparks.length - 1; i >= 0; i--) {
+        const s = ringSparks[i];
+        s.x += s.vx;
+        s.y += s.vy;
+        s.life -= s.decay;
+        if (s.life <= 0) {
+          ringSparks.splice(i, 1);
+          continue;
+        }
+        const rr = s.r * s.life;
+        ctx.moveTo(s.x + rr, s.y);
+        ctx.arc(s.x, s.y, rr, 0, Math.PI * 2);
+      }
       ctx.fill();
     }
-
-    ctx.restore();
   }
 
-  // 4. BUBBLE MIRROR (Shared gradient + zero shadowBlur)
+  // 4. BUBBLE MIRROR (Batched paths + fast source-over)
   function drawBubbleMirror(spec) {
     const half = 24;
     const midX = width / 2;
@@ -475,12 +465,9 @@ window.AuraVisualizer = (() => {
     const step = span / half;
     const barW = Math.max(5, step * 0.56);
 
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-
     const lineGrad = ctx.createLinearGradient(midX - span, midY, midX + span, midY);
     lineGrad.addColorStop(0, rgba(palette.primary, 0));
-    lineGrad.addColorStop(0.5, rgba(palette.pastel, 0.45));
+    lineGrad.addColorStop(0.5, rgba(palette.pastel, 0.5));
     lineGrad.addColorStop(1, rgba(palette.primary, 0));
     ctx.strokeStyle = lineGrad;
     ctx.lineWidth = 1.5;
@@ -490,31 +477,34 @@ window.AuraVisualizer = (() => {
     ctx.stroke();
 
     const grad = ctx.createLinearGradient(0, midY - 75, 0, midY + 75);
-    grad.addColorStop(0, rgba(palette.pastel, 0.92));
-    grad.addColorStop(0.5, rgba(palette.primary, 0.84));
-    grad.addColorStop(1, rgba(palette.secondary, 0.86));
-    const haloFill = rgba(palette.primary, 0.22);
+    grad.addColorStop(0, rgba(palette.pastel, 0.94));
+    grad.addColorStop(0.5, rgba(palette.primary, 0.86));
+    grad.addColorStop(1, rgba(palette.secondary, 0.88));
 
+    // 2 batched fill() calls for all 48 mirrored pills
+    ctx.fillStyle = rgba(palette.primary, 0.22);
+    ctx.beginPath();
     for (let i = 0; i < half; i++) {
-      const v = spec[Math.floor((i / half) * 44)];
-      const h = Math.max(8, v * 150);
+      const h = Math.max(8, spec[Math.floor((i / half) * 44)] * 150);
       const xRight = midX + i * step + (step - barW) / 2;
       const xLeft = midX - (i + 1) * step + (step - barW) / 2;
-
-      ctx.fillStyle = haloFill;
-      ctx.beginPath();
       ctx.roundRect(xRight - 2.5, midY - h / 2 - 2, barW + 5, h + 4, (barW + 5) / 2);
       ctx.roundRect(xLeft - 2.5, midY - h / 2 - 2, barW + 5, h + 4, (barW + 5) / 2);
-      ctx.fill();
+    }
+    ctx.fill();
 
-      ctx.fillStyle = grad;
-      ctx.beginPath();
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    for (let i = 0; i < half; i++) {
+      const h = Math.max(8, spec[Math.floor((i / half) * 44)] * 150);
+      const xRight = midX + i * step + (step - barW) / 2;
+      const xLeft = midX - (i + 1) * step + (step - barW) / 2;
       ctx.roundRect(xRight, midY - h / 2, barW, h, barW / 2);
       ctx.roundRect(xLeft, midY - h / 2, barW, h, barW / 2);
-      ctx.fill();
     }
+    ctx.fill();
 
-    if (isPlaying && bubbles.length < 24 && Math.random() < 0.2 + smoothBass * 0.3) {
+    if (isPlaying && bubbles.length < 22 && Math.random() < 0.2 + smoothBass * 0.3) {
       const offset = (Math.random() * 2 - 1) * span * 0.9;
       bubbles.push({
         x: midX + offset,
@@ -551,8 +541,6 @@ window.AuraVisualizer = (() => {
       ctx.arc(b.x - b.r * 0.32, b.y - b.r * 0.32, Math.max(1.1, b.r * 0.2), 0, Math.PI * 2);
       ctx.fill();
     }
-
-    ctx.restore();
   }
 
   function stopLoop() {
@@ -585,12 +573,25 @@ window.AuraVisualizer = (() => {
     }
     rafId = requestAnimationFrame(draw);
 
-    const frameInterval = ecoMode ? 42 : 27.5; // ~24fps in Eco, ~36fps normal
+    const frameInterval = ecoMode ? 42 : 30; // ~24fps Eco, ~33fps silky smooth
     if (lastFrameTime && now - lastFrameTime < frameInterval) return;
     const dt = lastFrameTime ? Math.min(2.5, (now - lastFrameTime) / 16.67) : 1;
     lastFrameTime = now;
 
-    ctx.clearRect(0, 0, width, height);
+    // Dirty-rect clear: only clear the region actually drawn by the active style!
+    if (needsFullClear || style === "ring") {
+      ctx.clearRect(0, 0, width, height);
+      needsFullClear = false;
+    } else if (style === "bars") {
+      const top = Math.max(0, height - Math.min(230, height * 0.28) - 125);
+      ctx.clearRect(0, top, width, height - top);
+    } else if (style === "wave" || style === "mirror") {
+      const top = Math.max(0, Math.floor(height * 0.36));
+      ctx.clearRect(0, top, width, height - top);
+    } else {
+      ctx.clearRect(0, 0, width, height);
+    }
+
     const spec = getSpectrum(dt);
     ctx.save();
     ctx.globalAlpha = opacity;
@@ -617,6 +618,7 @@ window.AuraVisualizer = (() => {
     resumeAudioContext,
     setStyle(s) {
       style = s || "none";
+      needsFullClear = true;
       if (style === "none") {
         ctx.clearRect(0, 0, width, height);
         stopLoop();
@@ -643,7 +645,6 @@ window.AuraVisualizer = (() => {
       if (isPlaying) {
         ensureLoop();
       } else if (wasPlaying) {
-        // Smoothly settle bars to rest for ~0.8s, then stop RAF completely (0% GPU while paused!)
         idleFramesLeft = 28;
         ensureLoop();
       }

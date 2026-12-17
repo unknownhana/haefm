@@ -1,4 +1,4 @@
-// Ambient Particle & Weather Effects Engine (GPU-Optimized Sprite Cache + Smart Auto-Pause)
+// Ambient Particle & Weather Effects Engine (Batched Draw Calls + Sprite Cache + Auto-Pause)
 window.AuraEffects = (() => {
   const canvas = document.getElementById("effects-canvas");
   const ctx = canvas.getContext("2d", { alpha: true });
@@ -14,7 +14,7 @@ window.AuraEffects = (() => {
   let rafId = 0;
   let lastFrameTime = 0;
 
-  // Pre-rendered offscreen glow sprites (avoids creating RadialGradients 60x/frame)
+  // Pre-rendered offscreen glow sprites (avoids creating RadialGradients every frame)
   let fireflySprite = null;
   let bokehAccentSprite = null;
   let bokehWhiteSprite = null;
@@ -35,9 +35,9 @@ window.AuraEffects = (() => {
   }
 
   function rebuildSprites() {
-    fireflySprite = makeGlowSprite(accentRGB, 64, 0);
-    bokehAccentSprite = makeGlowSprite(accentRGB, 96, 0.12);
-    if (!bokehWhiteSprite) bokehWhiteSprite = makeGlowSprite("255, 255, 255", 96, 0.12);
+    fireflySprite = makeGlowSprite(accentRGB, 48, 0);
+    bokehAccentSprite = makeGlowSprite(accentRGB, 72, 0.12);
+    if (!bokehWhiteSprite) bokehWhiteSprite = makeGlowSprite("255, 255, 255", 72, 0.12);
   }
 
   function resize() {
@@ -54,7 +54,7 @@ window.AuraEffects = (() => {
         len: 14 + Math.random() * 20,
         vx: -2.2 - Math.random() * 1.4,
         vy: 14 + Math.random() * 10,
-        alpha: 0.18 + Math.random() * 0.35,
+        bucket: Math.floor(Math.random() * 3), // 3 alpha buckets = 3 batched draw calls total
       };
     }
     if (type === "snow") {
@@ -64,7 +64,7 @@ window.AuraEffects = (() => {
         r: 1.5 + Math.random() * 3.5,
         vy: 0.6 + Math.random() * 1.6,
         drift: Math.random() * Math.PI * 2,
-        alpha: 0.35 + Math.random() * 0.55,
+        bucket: Math.floor(Math.random() * 3),
       };
     }
     if (type === "fireflies") {
@@ -111,9 +111,9 @@ window.AuraEffects = (() => {
     }
     const scale = ecoMode ? 0.55 : 1;
     let count = Math.round(intensity * scale);
-    if (mode === "rain") count = Math.round(intensity * 1.9 * scale);
+    if (mode === "rain") count = Math.round(intensity * 1.85 * scale);
     if (mode === "bokeh") count = Math.max(6, Math.round(intensity * 0.28 * scale));
-    if (mode === "stars") count = Math.round(intensity * 1.6 * scale);
+    if (mode === "stars") count = Math.round(intensity * 1.55 * scale);
     for (let i = 0; i < count; i++) {
       particles.push(makeParticle(mode));
     }
@@ -138,6 +138,10 @@ window.AuraEffects = (() => {
     }
   }
 
+  const RAIN_STYLES = ["rgba(186, 224, 255, 0.22)", "rgba(186, 224, 255, 0.36)", "rgba(186, 224, 255, 0.50)"];
+  const SNOW_STYLES = ["rgba(255, 255, 255, 0.38)", "rgba(255, 255, 255, 0.62)", "rgba(255, 255, 255, 0.85)"];
+  const STAR_STYLES = ["rgba(240, 248, 255, 0.28)", "rgba(240, 248, 255, 0.60)", "rgba(240, 248, 255, 0.94)"];
+
   function animate(now) {
     if (!active || mode === "none") {
       rafId = 0;
@@ -145,7 +149,7 @@ window.AuraEffects = (() => {
     }
     rafId = requestAnimationFrame(animate);
 
-    const frameInterval = ecoMode ? 50 : 33.3; // 20fps in Eco, 30fps normal (silky & half GPU)
+    const frameInterval = ecoMode ? 50 : 33.3; // 20fps Eco, 30fps smooth
     if (lastFrameTime && now - lastFrameTime < frameInterval) return;
     const dt = lastFrameTime ? Math.min(2.5, (now - lastFrameTime) / 16.67) : 1;
     lastFrameTime = now;
@@ -153,34 +157,43 @@ window.AuraEffects = (() => {
     ctx.clearRect(0, 0, width, height);
 
     if (mode === "rain") {
+      // Batched into 3 stroke() calls instead of 110+ separate draw calls!
       ctx.lineWidth = 1.2;
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        if (p.y > height) {
-          p.y = -p.len;
-          p.x = Math.random() * (width + 200);
-        }
-        ctx.strokeStyle = `rgba(186, 224, 255, ${p.alpha})`;
+      for (let b = 0; b < 3; b++) {
+        ctx.strokeStyle = RAIN_STYLES[b];
         ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x + p.vx * 1.3, p.y + p.len);
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          if (p.bucket !== b) continue;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          if (p.y > height) {
+            p.y = -p.len;
+            p.x = Math.random() * (width + 200);
+          }
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x + p.vx * 1.3, p.y + p.len);
+        }
         ctx.stroke();
       }
     } else if (mode === "snow") {
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
-        p.drift += 0.015 * dt;
-        p.x += Math.sin(p.drift) * 0.7 * dt;
-        p.y += p.vy * dt;
-        if (p.y > height + 10) {
-          p.y = -10;
-          p.x = Math.random() * width;
-        }
-        ctx.fillStyle = `rgba(255, 255, 255, ${p.alpha})`;
+      // Batched into 3 fill() calls instead of 60+ separate draw calls!
+      for (let b = 0; b < 3; b++) {
+        ctx.fillStyle = SNOW_STYLES[b];
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          if (p.bucket !== b) continue;
+          p.drift += 0.015 * dt;
+          p.x += Math.sin(p.drift) * 0.7 * dt;
+          p.y += p.vy * dt;
+          if (p.y > height + 10) {
+            p.y = -10;
+            p.x = Math.random() * width;
+          }
+          ctx.moveTo(p.x + p.r, p.y);
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        }
         ctx.fill();
       }
     } else if (mode === "fireflies") {
@@ -200,6 +213,7 @@ window.AuraEffects = (() => {
       }
       ctx.globalAlpha = 1;
     } else if (mode === "stars") {
+      // Batched twinkling stars into 3 fill() calls
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         p.phase += p.speed * dt;
@@ -208,10 +222,18 @@ window.AuraEffects = (() => {
           p.y = height + 5;
           p.x = Math.random() * width;
         }
-        const alpha = 0.2 + 0.8 * Math.abs(Math.sin(p.phase));
-        ctx.fillStyle = `rgba(240, 248, 255, ${alpha})`;
+        const a = Math.abs(Math.sin(p.phase));
+        p._b = a < 0.33 ? 0 : a < 0.66 ? 1 : 2;
+      }
+      for (let b = 0; b < 3; b++) {
+        ctx.fillStyle = STAR_STYLES[b];
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          if (p._b !== b) continue;
+          ctx.moveTo(p.x + p.r, p.y);
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        }
         ctx.fill();
       }
     } else if (mode === "bokeh") {
