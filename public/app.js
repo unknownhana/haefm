@@ -778,15 +778,15 @@
         </div>
         <div class="track-row-dur">${escHtml(t.durationText || formatTime(t.duration))}</div>
         <div class="track-row-actions">
-          <button class="icon-btn-sm btn-row-like ${isLiked(t.id) ? "active" : ""}" title="Yêu thích">
+          <button type="button" class="icon-btn-sm btn-row-like ${isLiked(t.id) ? "active" : ""}" title="Yêu thích">
             <i data-lucide="heart"></i>
           </button>
-          <button class="icon-btn-sm btn-row-add" title="Thêm vào playlist">
+          <button type="button" class="icon-btn-sm btn-row-add" title="Thêm vào playlist">
             <i data-lucide="list-plus"></i>
           </button>
           ${
             opts.removable
-              ? `<button class="icon-btn-sm btn-row-remove" title="Gỡ khỏi playlist"><i data-lucide="x"></i></button>`
+              ? `<button type="button" class="icon-btn-sm btn-row-remove" title="Gỡ khỏi playlist"><i data-lucide="x"></i></button>`
               : ""
           }
         </div>
@@ -797,18 +797,35 @@
 
     el.querySelectorAll(".track-row").forEach((row, idx) => {
       const track = tracks[idx];
+      const actionsBox = row.querySelector(".track-row-actions");
+      if (actionsBox) {
+        actionsBox.onclick = (e) => e.stopPropagation();
+      }
       row.onclick = (e) => {
-        if (e.target.closest("button")) return;
+        if (e.target.closest("button, .track-row-actions")) return;
+        if (currentTrack && currentTrack.id === track.id) {
+          if (!isPlaying) togglePlayPause();
+          return;
+        }
         playTrack(track, tracks);
       };
-      row.querySelector(".btn-row-like").onclick = () => {
+      row.querySelector(".btn-row-like").onclick = (e) => {
+        e.stopPropagation();
+        e.preventDefault();
         toggleLike(track);
-        renderTrackList(containerId, tracks, opts);
       };
-      row.querySelector(".btn-row-add").onclick = () => openAddToPlaylistModal(track);
+      row.querySelector(".btn-row-add").onclick = (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        openAddToPlaylistModal(track);
+      };
       const rmBtn = row.querySelector(".btn-row-remove");
       if (rmBtn && opts.onRemove) {
-        rmBtn.onclick = () => opts.onRemove(track.id);
+        rmBtn.onclick = (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          opts.onRemove(track.id);
+        };
       }
     });
   }
@@ -1018,8 +1035,14 @@
       .join("");
     el.querySelectorAll("[data-q-idx]").forEach((row) => {
       row.onclick = () => {
-        queueIndex = Number(row.dataset.qIdx);
-        playTrack(queue[queueIndex], false);
+        const nextIdx = Number(row.dataset.qIdx);
+        const target = queue[nextIdx];
+        if (currentTrack && target && currentTrack.id === target.id) {
+          if (!isPlaying) togglePlayPause();
+          return;
+        }
+        queueIndex = nextIdx;
+        playTrack(target, false);
       };
     });
   }
@@ -1267,8 +1290,14 @@
     document.getElementById("btn-play").onclick = togglePlayPause;
     document.getElementById("btn-next").onclick = playNext;
     document.getElementById("btn-prev").onclick = playPrev;
-    document.getElementById("btn-like-current").onclick = () => toggleLike(currentTrack);
-    document.getElementById("btn-add-to-playlist").onclick = () => openAddToPlaylistModal(currentTrack);
+    document.getElementById("btn-like-current").onclick = (e) => {
+      e.stopPropagation();
+      toggleLike(currentTrack);
+    };
+    document.getElementById("btn-add-to-playlist").onclick = (e) => {
+      e.stopPropagation();
+      openAddToPlaylistModal(currentTrack);
+    };
 
     document.getElementById("btn-shuffle").onclick = (e) => {
       shuffle = !shuffle;
