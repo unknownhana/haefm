@@ -500,25 +500,13 @@
           <!-- SETTINGS TAB: BACKUP & ACCOUNT -->
           <div id="settings-tab-backup" class="settings-pane">
             <div class="settings-card" style="margin-bottom:14px">
-              <h3><i data-lucide="cloud"></i> <span data-i18n="cloud_sync_title">Cloud Sync (Supabase)</span></h3>
-              <p class="settings-desc" id="supabase-status-text" data-i18n="cloud_sync_desc">
-                Connect a free Supabase project to sign in and sync your themes and playlists across devices.
+              <h3><i data-lucide="cloud"></i> <span data-i18n="cloud_sync_title">Account &amp; Cloud Sync</span></h3>
+              <p class="settings-desc" data-i18n="cloud_sync_desc">
+                Sign in to automatically sync your theme, playlists, and liked songs across devices.
               </p>
-              <div class="studio-row" style="margin-bottom:8px">
-                <input id="supabase-url-input" type="text" class="studio-input" placeholder="Supabase Project URL (https://xxxx.supabase.co)" />
-              </div>
-              <div class="studio-row" style="margin-bottom:10px">
-                <input id="supabase-key-input" type="password" class="studio-input" placeholder="Supabase Anon Public Key" />
-              </div>
-              <div class="studio-row" style="flex-wrap:wrap">
-                <button id="btn-save-supabase" class="pill-btn accent-btn">
-                  <i data-lucide="plug"></i> <span data-i18n="cloud_connect_btn">Connect Supabase</span>
-                </button>
-                <button id="btn-open-auth-from-settings" class="pill-btn">
-                  <i data-lucide="log-in"></i> <span data-i18n="cloud_signin_btn">Open Sign In</span>
-                </button>
-                <button id="btn-copy-sql" class="pill-btn">
-                  <i data-lucide="database"></i> <span data-i18n="cloud_sql_btn">Copy SQL Table</span>
+              <div class="studio-row" style="margin-top:10px">
+                <button id="btn-open-auth-from-settings" class="pill-btn accent-btn">
+                  <i data-lucide="user"></i> <span data-i18n="cloud_account_btn">Account / Sign In</span>
                 </button>
               </div>
             </div>
@@ -876,7 +864,7 @@
   <script src="https://www.youtube.com/iframe_api"></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/i18n.js?v=11"></script>
+  <script src="/i18n.js?v=12"></script>
   <script src="/effects.js?v=9"></script>
   <script src="/visualizer.js?v=9"></script>
   <script src="/studio.js?v=10"></script>
