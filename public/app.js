@@ -1507,24 +1507,46 @@
       syncDiscordPresence(isPlaying || true, true);
     });
 
-    // GPU Eco Mode toggle (Settings)
+    // GPU Eco Mode toggle (Settings) — truly pauses live video decode & canvas animations to drop GPU to ~0-2%
     const ecoBtn = document.getElementById("btn-eco-mode-toggle");
     let ecoEnabled = localStorage.getItem("haefm_eco_mode_v1") === "1";
+    function updateEcoBtnLabel() {
+      if (!ecoBtn) return;
+      ecoBtn.classList.toggle("accent-btn", ecoEnabled);
+      ecoBtn.setAttribute("data-i18n", ecoEnabled ? "eco_on" : "eco_off");
+      ecoBtn.textContent = window.AuraI18n?.t(ecoEnabled ? "eco_on" : "eco_off") || (ecoEnabled ? "Eco Mode: ON ✓" : "Eco Mode: OFF");
+    }
     function applyEcoMode(on) {
       ecoEnabled = Boolean(on);
       localStorage.setItem("haefm_eco_mode_v1", ecoEnabled ? "1" : "0");
       document.body.classList.toggle("eco-mode", ecoEnabled);
       window.AuraEffects?.setEcoMode(ecoEnabled);
       window.AuraVisualizer?.setEcoMode(ecoEnabled);
-      if (ecoBtn) {
-        ecoBtn.classList.toggle("accent-btn", ecoEnabled);
-        ecoBtn.textContent = ecoEnabled ? "Eco Mode: ON ✓" : "Eco Mode: OFF";
+      const bgVideo = document.getElementById("bg-video");
+      if (ecoEnabled) {
+        window.AuraEffects?.setActive(false);
+        window.AuraVisualizer?.setActive(false);
+        const effC = document.getElementById("effects-canvas");
+        const visC = document.getElementById("visualizer-canvas");
+        effC?.getContext("2d")?.clearRect(0, 0, effC.width, effC.height);
+        visC?.getContext("2d")?.clearRect(0, 0, visC.width, visC.height);
+        if (bgVideo) bgVideo.pause();
+      } else {
+        window.AuraEffects?.setActive(!document.hidden);
+        window.AuraVisualizer?.setActive(!document.hidden);
+        if (bgVideo && document.body.classList.contains("video-bg-active") && !document.hidden) {
+          bgVideo.play().catch(() => {});
+        }
       }
+      updateEcoBtnLabel();
     }
     applyEcoMode(ecoEnabled);
     ecoBtn?.addEventListener("click", () => {
       applyEcoMode(!ecoEnabled);
-      window.showToast?.(ecoEnabled ? "GPU Eco Mode enabled ✓" : "GPU Eco Mode disabled");
+      const isVi = (localStorage.getItem("haefm_lang") || "en") === "vi";
+      window.showToast?.(ecoEnabled
+        ? (isVi ? "Đã bật Tiết kiệm GPU (tạm dừng video nền & hiệu ứng) ✓" : "GPU Eco Mode enabled (live video & effects paused) ✓")
+        : (isVi ? "Đã tắt Tiết kiệm GPU" : "GPU Eco Mode disabled"));
     });
 
     // Automatic & Manual App Update Checker (Windows Desktop App)

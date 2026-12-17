@@ -369,7 +369,7 @@ window.AuraStudio = (() => {
         : state.bgUrl;
       if (bgVideo.src !== effectiveUrl) {
         bgVideo.src = effectiveUrl;
-        if (!document.hidden) bgVideo.play().catch(() => {});
+        if (!document.hidden && !document.body.classList.contains("eco-mode")) bgVideo.play().catch(() => {});
       }
     } else {
       bgVideo.pause();
@@ -719,12 +719,13 @@ window.AuraStudio = (() => {
 
     // GPU Auto-Sleep ONLY when tab/app is actually hidden or minimized (keeps animating if another window floats on top)
     function syncWindowGpuActivity(isActive) {
+      const canAnimate = isActive && !document.body.classList.contains("eco-mode");
       document.body.classList.toggle("window-inactive", !isActive);
-      window.AuraEffects?.setActive(isActive);
-      window.AuraVisualizer?.setActive(isActive);
+      window.AuraEffects?.setActive(canAnimate);
+      window.AuraVisualizer?.setActive(canAnimate);
       const bgVideo = document.getElementById("bg-video");
       if (bgVideo && state.bgMode === "video") {
-        if (isActive) bgVideo.play().catch(() => {});
+        if (canAnimate) bgVideo.play().catch(() => {});
         else bgVideo.pause();
       }
     }
