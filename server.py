@@ -502,37 +502,60 @@ def fetch_trending_50(region: str, category: str) -> list:
     return tracks
 
 
-def search_live_wallpapers(query: str, limit: int = 16) -> list:
-    slug = re.sub(r"[^a-z0-9]+", "-", normalize_vi(query or "anime")).strip("-") or "anime"
+def search_live_wallpapers(query: str, limit: int = 24) -> list:
+    raw_q = normalize_vi(query or "anime")
+    tag_aliases = {
+        "nature": "anime-nature",
+        "thien nhien": "anime-nature",
+        "mua": "rain",
+        "sao troi": "night",
+        "stars": "night",
+        "may troi": "sky",
+        "clouds": "sky",
+        "thanh pho": "cyberpunk",
+        "city": "cyberpunk",
+        "hoa anh dao": "sakura",
+        "de thuong": "cute",
+        "ao": "fantasy",
+    }
+    slug = tag_aliases.get(raw_q) or re.sub(r"[^a-z0-9]+", "-", raw_q).strip("-") or "anime"
+
     now = time.time()
     cached = WALLPAPER_CACHE.get(slug)
     if cached and (now - cached[0]) < CACHE_TTL_SECONDS:
         return cached[1][:limit]
 
-    ids = []
-    for url in (
-        f"https://mixkit.co/free-stock-video/{slug}/",
-        f"https://mixkit.co/free-stock-video/discover/{slug}/",
-    ):
+    items = []
+    seen = set()
+    urls_to_try = [
+        f"https://motionbgs.com/tag:{slug}",
+        f"https://motionbgs.com/search?q={urllib.parse.quote_plus(query or 'anime')}",
+        "https://motionbgs.com/tag:anime",
+    ]
+    for url in urls_to_try:
         try:
             html = http_get_text(url, timeout=8)
-            found = list(dict.fromkeys(re.findall(r"https://assets\.mixkit\.co/videos/(\d+)/\1-", html)))
-            for vid in found:
-                if vid not in ids:
-                    ids.append(vid)
-            if len(ids) >= limit:
+            matches = re.findall(
+                r"/i/c/364x205(/media/(\d+)/([a-z0-9-]+?)(?:\.\d+x\d+)?\.jpg)",
+                html,
+            )
+            for thumb_rel, mid, mslug in matches:
+                if mid in seen:
+                    continue
+                seen.add(mid)
+                items.append({
+                    "id": mid,
+                    "title": mslug.replace("-", " ").title(),
+                    "url": f"https://motionbgs.com/media/{mid}/{mslug}.960x540.mp4",
+                    "thumb": f"https://motionbgs.com/i/c/364x205{thumb_rel}",
+                })
+                if len(items) >= limit:
+                    break
+            if items:
                 break
         except Exception:
             continue
 
-    items = [
-        {
-            "id": vid,
-            "url": f"https://assets.mixkit.co/videos/{vid}/{vid}-720.mp4",
-            "thumb": f"https://assets.mixkit.co/videos/{vid}/{vid}-thumb-360-0.jpg",
-        }
-        for vid in ids[:limit]
-    ]
     WALLPAPER_CACHE[slug] = (now, items)
     return items
 
