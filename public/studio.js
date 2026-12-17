@@ -369,7 +369,7 @@ window.AuraStudio = (() => {
         : state.bgUrl;
       if (bgVideo.src !== effectiveUrl) {
         bgVideo.src = effectiveUrl;
-        if (!document.hidden && document.hasFocus()) bgVideo.play().catch(() => {});
+        if (!document.hidden) bgVideo.play().catch(() => {});
       }
     } else {
       bgVideo.pause();
@@ -717,7 +717,7 @@ window.AuraStudio = (() => {
       btn.onclick = () => applyTheme({ visualizer: btn.dataset.vis });
     });
 
-    // GPU Auto-Sleep when window is minimized or user switches to another app/game (music keeps playing at ~0% GPU!)
+    // GPU Auto-Sleep ONLY when tab/app is actually hidden or minimized (keeps animating if another window floats on top)
     function syncWindowGpuActivity(isActive) {
       document.body.classList.toggle("window-inactive", !isActive);
       window.AuraEffects?.setActive(isActive);
@@ -729,10 +729,8 @@ window.AuraStudio = (() => {
       }
     }
     document.addEventListener("visibilitychange", () => {
-      syncWindowGpuActivity(!document.hidden && document.hasFocus());
+      syncWindowGpuActivity(!document.hidden);
     });
-    window.addEventListener("blur", () => syncWindowGpuActivity(false));
-    window.addEventListener("focus", () => syncWindowGpuActivity(!document.hidden));
 
     // Sliders (null-safe for simplified Studio panel)
     const bindSlider = (id, key) => {
