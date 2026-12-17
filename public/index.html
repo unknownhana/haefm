@@ -348,15 +348,17 @@
                 </div>
                 <div class="studio-row" style="margin-bottom:8px">
                   <label for="bg-upload-input" class="pill-btn full-width cursor-pointer">
-                    <i data-lucide="upload-cloud"></i> <span data-i18n="upload_bg">Upload Image / GIF / MP4 from PC</span>
+                    <i data-lucide="upload-cloud"></i> <span data-i18n="upload_bg">Upload Image / GIF / MP4</span>
                   </label>
+                  <input id="bg-upload-input" type="file" accept="image/*,video/mp4,video/webm" hidden />
                 </div>
                 <div class="studio-row" style="margin-bottom:10px">
                   <input
                     id="settings-bg-url-input"
                     type="text"
                     class="studio-input"
-                    placeholder="Direct Image / GIF / .mp4 URL..."
+                    placeholder="Direct image, GIF, or .mp4 URL..."
+                    data-i18n-placeholder="bg_url_placeholder"
                   />
                   <button id="btn-settings-apply-bg-url" class="icon-btn-sm accent-fill" title="Apply">
                     <i data-lucide="check"></i>
@@ -365,25 +367,26 @@
                 <div class="studio-mini-gallery" id="settings-bg-gallery" style="margin-bottom:14px"></div>
 
                 <div class="live-wp-box">
-                  <div class="sub-section-label" style="margin-bottom:8px">Live Video Library (Clean MP4)</div>
+                  <div class="sub-section-label" style="margin-bottom:8px" data-i18n="live_wp_title">Live Video Library (MP4)</div>
                   <div class="studio-row" style="margin-bottom:8px">
                     <input
                       id="live-wp-search-input"
                       type="text"
                       class="studio-input"
                       placeholder="Search live videos (anime, rain, stars, nature)..."
+                      data-i18n-placeholder="live_wp_placeholder"
                     />
                     <button id="btn-live-wp-search" class="icon-btn-sm accent-fill" title="Search videos">
                       <i data-lucide="search"></i>
                     </button>
                   </div>
                   <div class="live-wp-chips" id="live-wp-chips">
-                    <button data-wp-q="anime" class="active">Anime</button>
-                    <button data-wp-q="rain">Rain</button>
-                    <button data-wp-q="stars">Stars</button>
-                    <button data-wp-q="nature">Nature</button>
-                    <button data-wp-q="city">City</button>
-                    <button data-wp-q="clouds">Clouds</button>
+                    <button data-wp-q="anime" class="active" data-i18n="wp_chip_anime">Anime</button>
+                    <button data-wp-q="rain" data-i18n="wp_chip_rain">Rain</button>
+                    <button data-wp-q="stars" data-i18n="wp_chip_stars">Stars</button>
+                    <button data-wp-q="nature" data-i18n="wp_chip_nature">Nature</button>
+                    <button data-wp-q="city" data-i18n="wp_chip_city">City</button>
+                    <button data-wp-q="clouds" data-i18n="wp_chip_clouds">Clouds</button>
                   </div>
                   <div id="live-wp-grid" class="live-wp-grid"></div>
                 </div>
@@ -455,7 +458,17 @@
                     <button class="swatch" data-color="#a855f7" style="background:#a855f7"></button>
                     <button class="swatch" data-color="#fb923c" style="background:#fb923c"></button>
                     <button class="swatch" data-color="#facc15" style="background:#facc15"></button>
+                    <input id="settings-picker-accent" type="color" value="#1ed760" title="Custom color" />
                   </div>
+                </div>
+                <div class="studio-row" style="margin-top:12px;max-width:340px">
+                  <span style="font-size:13px;color:var(--text-muted);white-space:nowrap" data-i18n="font_label">Font</span>
+                  <select id="select-font" class="studio-select">
+                    <option value="'Be Vietnam Pro', sans-serif">Be Vietnam Pro</option>
+                    <option value="'Outfit', sans-serif">Outfit Modern</option>
+                    <option value="'Plus Jakarta Sans', sans-serif">Plus Jakarta Sans</option>
+                    <option value="'Space Grotesk', sans-serif">Space Grotesk</option>
+                  </select>
                 </div>
               </div>
             </div>
@@ -472,9 +485,9 @@
               </div>
             </div>
             <div class="settings-card">
-              <h3><i data-lucide="disc-3"></i> <span data-i18n="settings_tab_playback">Playback</span></h3>
+              <h3><i data-lucide="disc-3"></i> <span data-i18n="playback_title">Playback</span></h3>
               <label class="toggle-row" style="padding:10px 0;border-bottom:1px solid var(--border-glass)">
-                <span data-i18n="vinyl_toggle">Spinning Vinyl effect while playing</span>
+                <span data-i18n="vinyl_toggle">Spinning vinyl cover while playing</span>
                 <input id="settings-toggle-vinyl" type="checkbox" checked />
               </label>
               <label class="toggle-row" style="padding:10px 0">
@@ -487,9 +500,9 @@
           <!-- SETTINGS TAB: BACKUP & ACCOUNT -->
           <div id="settings-tab-backup" class="settings-pane">
             <div class="settings-card" style="margin-bottom:14px">
-              <h3><i data-lucide="cloud"></i> Account &amp; Supabase Cloud Sync (Email / Google / Facebook)</h3>
-              <p class="settings-desc" id="supabase-status-text">
-                Connect your free Supabase project to enable Email/Password, Google &amp; Facebook login and sync themes/playlists across devices.
+              <h3><i data-lucide="cloud"></i> <span data-i18n="cloud_sync_title">Cloud Sync (Supabase)</span></h3>
+              <p class="settings-desc" id="supabase-status-text" data-i18n="cloud_sync_desc">
+                Connect a free Supabase project to sign in and sync your themes and playlists across devices.
               </p>
               <div class="studio-row" style="margin-bottom:8px">
                 <input id="supabase-url-input" type="text" class="studio-input" placeholder="Supabase Project URL (https://xxxx.supabase.co)" />
@@ -499,27 +512,28 @@
               </div>
               <div class="studio-row" style="flex-wrap:wrap">
                 <button id="btn-save-supabase" class="pill-btn accent-btn">
-                  <i data-lucide="plug"></i> Connect Supabase
+                  <i data-lucide="plug"></i> <span data-i18n="cloud_connect_btn">Connect Supabase</span>
                 </button>
                 <button id="btn-open-auth-from-settings" class="pill-btn">
-                  <i data-lucide="log-in"></i> Open Sign In
+                  <i data-lucide="log-in"></i> <span data-i18n="cloud_signin_btn">Open Sign In</span>
                 </button>
                 <button id="btn-copy-sql" class="pill-btn">
-                  <i data-lucide="database"></i> Copy SQL Table
+                  <i data-lucide="database"></i> <span data-i18n="cloud_sql_btn">Copy SQL Table</span>
                 </button>
               </div>
             </div>
 
             <div class="settings-card">
-              <h3><i data-lucide="share-2"></i> <span data-i18n="backup_title">Export &amp; Import Theme (haefm-theme.json)</span></h3>
-              <p class="settings-desc" data-i18n="backup_desc">Save your custom colors, glass blur, and effects to reuse or share with friends.</p>
+              <h3><i data-lucide="share-2"></i> <span data-i18n="backup_title">Export &amp; Import Theme</span></h3>
+              <p class="settings-desc" data-i18n="backup_desc">Save your theme colors, glass style, and effects as a JSON file to reuse or share.</p>
               <div class="studio-row" style="max-width:380px;margin-top:12px">
                 <button id="settings-btn-export" class="pill-btn accent-btn full-width">
-                  <i data-lucide="download"></i> <span data-i18n="export_json">Export haefm-theme.json</span>
+                  <i data-lucide="download"></i> <span data-i18n="export_json">Export Theme</span>
                 </button>
                 <label for="import-theme-input" class="pill-btn full-width cursor-pointer">
-                  <i data-lucide="upload"></i> <span data-i18n="import_json">Import JSON</span>
+                  <i data-lucide="upload"></i> <span data-i18n="import_json">Import Theme</span>
                 </label>
+                <input id="import-theme-input" type="file" accept=".json" hidden />
               </div>
             </div>
           </div>
@@ -542,140 +556,73 @@
           <i data-lucide="list-ordered"></i>
           <span data-i18n="rp_queue">Queue</span>
         </button>
-        <button id="btn-close-right-panel" class="icon-btn-sm" title="Đóng bảng">
+        <button id="btn-close-right-panel" class="icon-btn-sm" title="Close">
           <i data-lucide="panel-right-close"></i>
         </button>
       </div>
 
-      <!-- TAB 1: CUSTOMIZATION STUDIO -->
+      <!-- TAB 1: QUICK CUSTOMIZE STUDIO -->
       <div id="panel-studio" class="rp-content active">
         <div class="studio-section">
-          <div class="studio-label">Preset không gian (1 chạm)</div>
+          <div class="studio-label" data-i18n="presets_title">Theme Presets</div>
           <div id="studio-presets-grid" class="preset-cards"></div>
         </div>
 
         <div class="studio-section">
-          <div class="studio-label">Hình nền (Tĩnh / Động / Mesh)</div>
+          <div class="studio-label" data-i18n="bg_title">Wallpaper</div>
           <div class="segmented-control" id="bg-mode-control">
-            <button data-bg-mode="mesh" class="active">Động Mesh</button>
-            <button data-bg-mode="image">Ảnh tĩnh</button>
-            <button data-bg-mode="video">Video động</button>
+            <button data-bg-mode="mesh" class="active" data-i18n="bg_mesh">Dynamic Mesh</button>
+            <button data-bg-mode="image" data-i18n="bg_image">Static Image</button>
+            <button data-bg-mode="video" data-i18n="bg_video">Live Video</button>
           </div>
-
-          <div id="bg-custom-controls" class="studio-subpanel hidden">
-            <div class="studio-row">
-              <label for="bg-upload-input" class="pill-btn full-width cursor-pointer">
-                <i data-lucide="upload-cloud"></i>
-                <span id="bg-upload-label">Tải ảnh / video từ máy</span>
-              </label>
-              <input id="bg-upload-input" type="file" accept="image/*,video/mp4,video/webm" hidden />
-            </div>
-            <div class="studio-row">
-              <input
-                id="bg-url-input"
-                type="text"
-                class="studio-input"
-                placeholder="Direct Image / GIF / .mp4 URL..."
-              />
-              <button id="btn-apply-bg-url" class="icon-btn-sm accent-fill" title="Áp dụng">
-                <i data-lucide="check"></i>
-              </button>
-            </div>
-            <div class="studio-mini-gallery" id="bg-sample-gallery"></div>
-          </div>
-
           <div class="slider-group">
-            <div class="slider-head"><span>Độ tối nền (Dim)</span><span id="val-bg-dim">45%</span></div>
+            <div class="slider-head"><span data-i18n="bg_dim">Background Dim</span><span id="val-bg-dim">45%</span></div>
             <input id="slider-bg-dim" type="range" min="0" max="90" value="45" />
           </div>
-          <div class="slider-group">
-            <div class="slider-head"><span>Độ mờ nền (Blur)</span><span id="val-bg-blur">0px</span></div>
-            <input id="slider-bg-blur" type="range" min="0" max="30" value="0" />
-          </div>
         </div>
 
         <div class="studio-section">
-          <div class="studio-label">Hiệu ứng môi trường</div>
+          <div class="studio-label" data-i18n="effects_title">Ambient Effects</div>
           <div class="chip-grid" id="effect-selector">
-            <button data-effect="none">Tắt</button>
-            <button data-effect="rain">🌧️ Mưa rơi</button>
-            <button data-effect="snow">❄️ Tuyết rơi</button>
-            <button data-effect="fireflies" class="active">✨ Đom đóm</button>
-            <button data-effect="stars">🌌 Bầu trời sao</button>
-            <button data-effect="bokeh">🫧 Bokeh ánh sáng</button>
-          </div>
-          <div class="slider-group">
-            <div class="slider-head"><span>Mật độ hiệu ứng</span><span id="val-effect-intensity">60%</span></div>
-            <input id="slider-effect-intensity" type="range" min="15" max="150" value="60" />
+            <button data-effect="none" data-i18n="eff_none">Off</button>
+            <button data-effect="rain" data-i18n="eff_rain">🌧️ Rain</button>
+            <button data-effect="snow" data-i18n="eff_snow">❄️ Snow</button>
+            <button data-effect="fireflies" class="active" data-i18n="eff_fireflies">✨ Fireflies</button>
+            <button data-effect="stars" data-i18n="eff_stars">🌌 Starfield</button>
+            <button data-effect="bokeh" data-i18n="eff_bokeh">🫧 Bokeh</button>
           </div>
         </div>
 
         <div class="studio-section">
-          <div class="studio-label">Sóng nhạc (Audio Visualizer)</div>
+          <div class="studio-label" data-i18n="vis_title">Audio Visualizer</div>
           <div class="chip-grid" id="visualizer-selector">
-            <button data-vis="none">Tắt</button>
-            <button data-vis="bars" class="active">📊 Thanh Bar</button>
-            <button data-vis="wave">〰️ Sóng mượt</button>
-            <button data-vis="ring">⭕ Vòng Halo</button>
-            <button data-vis="mirror">🪩 Đối xứng</button>
-          </div>
-          <div class="slider-group">
-            <div class="slider-head"><span>Độ đậm Visualizer</span><span id="val-vis-opacity">75%</span></div>
-            <input id="slider-vis-opacity" type="range" min="10" max="100" value="75" />
+            <button data-vis="none" data-i18n="eff_none">Off</button>
+            <button data-vis="bars" class="active" data-i18n="vis_bars">📊 Bars</button>
+            <button data-vis="wave" data-i18n="vis_wave">〰️ Smooth Wave</button>
+            <button data-vis="ring" data-i18n="vis_ring">⭕ Halo Ring</button>
+            <button data-vis="mirror" data-i18n="vis_mirror">🪩 Mirror</button>
           </div>
         </div>
 
         <div class="studio-section">
-          <div class="studio-label">Giao diện &amp; Kính mờ (Glassmorphism)</div>
+          <div class="studio-label" data-i18n="accent_color">Accent Color</div>
           <div class="color-row">
-            <span>Màu nhấn (Accent)</span>
             <div class="color-swatches">
               <button class="swatch" data-color="#1ed760" style="background:#1ed760"></button>
               <button class="swatch" data-color="#38bdf8" style="background:#38bdf8"></button>
               <button class="swatch" data-color="#f472b6" style="background:#f472b6"></button>
               <button class="swatch" data-color="#a855f7" style="background:#a855f7"></button>
               <button class="swatch" data-color="#fb923c" style="background:#fb923c"></button>
-              <input id="picker-accent" type="color" value="#1ed760" title="Chọn màu bất kỳ" />
+              <input id="picker-accent" type="color" value="#1ed760" title="Custom color" />
             </div>
           </div>
-
-          <div class="slider-group">
-            <div class="slider-head"><span>Độ trong suốt kính</span><span id="val-glass-opacity">52%</span></div>
-            <input id="slider-glass-opacity" type="range" min="10" max="90" value="52" />
-          </div>
-          <div class="slider-group">
-            <div class="slider-head"><span>Độ mờ kính (Glass Blur)</span><span id="val-glass-blur">22px</span></div>
-            <input id="slider-glass-blur" type="range" min="0" max="44" value="22" />
-          </div>
-          <div class="slider-group">
-            <div class="slider-head"><span>Bo góc giao diện</span><span id="val-radius">18px</span></div>
-            <input id="slider-radius" type="range" min="4" max="30" value="18" />
-          </div>
-
-          <div class="studio-row">
-            <span style="font-size:12px;color:var(--text-muted)">Font chữ</span>
-            <select id="select-font" class="studio-select">
-              <option value="'Be Vietnam Pro', sans-serif">Be Vietnam Pro</option>
-              <option value="'Outfit', sans-serif">Outfit Modern</option>
-              <option value="'Plus Jakarta Sans', sans-serif">Plus Jakarta Sans</option>
-              <option value="'Space Grotesk', sans-serif">Space Grotesk</option>
-            </select>
-          </div>
-
-          <label class="toggle-row">
-            <span>Đĩa xoay Vinyl khi phát nhạc</span>
-            <input id="toggle-vinyl" type="checkbox" checked />
-          </label>
         </div>
 
         <div class="studio-footer-actions">
-          <button id="btn-export-theme" class="pill-btn full-width">
-            <i data-lucide="download"></i> Xuất Theme JSON
+          <button id="btn-open-full-settings" class="pill-btn full-width">
+            <i data-lucide="sliders-horizontal"></i>
+            <span data-i18n="more_settings">More Settings</span>
           </button>
-          <label for="import-theme-input" class="pill-btn full-width cursor-pointer">
-            <i data-lucide="upload"></i> Nhập Theme
-          </label>
-          <input id="import-theme-input" type="file" accept=".json" hidden />
         </div>
       </div>
 
@@ -684,7 +631,7 @@
         <div id="lyrics-container" class="lyrics-container">
           <div class="empty-state">
             <i data-lucide="mic-2"></i>
-            <p>Phát một bài hát để xem lời bài hát đồng bộ tự động.</p>
+            <p data-i18n="lyrics_empty">Play any song to view synced lyrics automatically.</p>
           </div>
         </div>
       </div>
@@ -692,8 +639,8 @@
       <!-- TAB 3: QUEUE -->
       <div id="panel-queue" class="rp-content">
         <div class="queue-header">
-          <span>Đang phát &amp; Tiếp theo</span>
-          <button id="btn-clear-queue" class="text-btn">Xóa hàng chờ</button>
+          <span data-i18n="queue_heading">Now Playing &amp; Up Next</span>
+          <button id="btn-clear-queue" class="text-btn" data-i18n="clear_queue">Clear Queue</button>
         </div>
         <div id="queue-list" class="queue-list"></div>
       </div>
@@ -914,7 +861,7 @@
       <h3 id="modal-title">Thêm vào Playlist</h3>
       <div id="modal-body"></div>
       <div class="modal-actions">
-        <button id="btn-modal-close" class="pill-btn">Đóng</button>
+        <button id="btn-modal-close" class="pill-btn" data-i18n="close">Close</button>
       </div>
     </div>
   </div>
@@ -929,10 +876,10 @@
   <script src="https://www.youtube.com/iframe_api"></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/i18n.js?v=10"></script>
+  <script src="/i18n.js?v=11"></script>
   <script src="/effects.js?v=9"></script>
   <script src="/visualizer.js?v=9"></script>
-  <script src="/studio.js?v=9"></script>
+  <script src="/studio.js?v=10"></script>
   <script src="/auth.js?v=10"></script>
   <script src="/app.js?v=14"></script>
 </body>

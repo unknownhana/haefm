@@ -445,6 +445,8 @@ window.AuraStudio = (() => {
 
     const picker = document.getElementById("picker-accent");
     if (picker) picker.value = state.accent;
+    const settingsPicker = document.getElementById("settings-picker-accent");
+    if (settingsPicker) settingsPicker.value = state.accent;
     const fontSel = document.getElementById("select-font");
     if (fontSel) fontSel.value = state.font;
     const vinylToggle = document.getElementById("toggle-vinyl");
@@ -466,6 +468,8 @@ window.AuraStudio = (() => {
   }
 
   function initUI() {
+    const tr = (key, vars) => (window.AuraI18n ? window.AuraI18n.t(key, vars) : key);
+
     // Render presets in Studio, Hero & Settings
     const studioGrid = document.getElementById("studio-presets-grid");
     const heroGrid = document.getElementById("hero-preset-buttons");
@@ -478,11 +482,11 @@ window.AuraStudio = (() => {
         card.innerHTML = `<span class="preset-card-name">${p.name}</span><span class="preset-card-desc">${p.desc}</span>`;
         card.onclick = () => {
           applyTheme({ ...p.config });
-          window.showToast?.(`Đã áp dụng không gian: ${p.name}`);
+          window.showToast?.(tr("toast_applied_preset", { name: p.name }));
         };
         return card;
       };
-      studioGrid.appendChild(makeCard());
+      if (studioGrid) studioGrid.appendChild(makeCard());
       if (settingsPresetGrid) settingsPresetGrid.appendChild(makeCard());
 
       if (heroGrid) {
@@ -491,7 +495,7 @@ window.AuraStudio = (() => {
         quick.textContent = p.name;
         quick.onclick = () => {
           applyTheme({ ...p.config });
-          window.showToast?.(`Đã đổi sang ${p.name}`);
+          window.showToast?.(tr("toast_applied_preset", { name: p.name }));
         };
         heroGrid.appendChild(quick);
       }
@@ -512,7 +516,7 @@ window.AuraStudio = (() => {
         };
         return thumb;
       };
-      gallery.appendChild(makeThumb());
+      if (gallery) gallery.appendChild(makeThumb());
       if (settingsGallery) settingsGallery.appendChild(makeThumb());
     });
 
@@ -546,16 +550,31 @@ window.AuraStudio = (() => {
         stage.classList.toggle("collapsed", !e.target.checked);
       };
     }
+    const exportThemeJson = () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "haefm-theme.json";
+      a.click();
+      window.showToast?.(tr("toast_exported_theme"));
+    };
+
     const btnReset = document.getElementById("btn-reset-theme");
     if (btnReset) {
       btnReset.onclick = () => {
         applyTheme({ ...PRESETS[0].config });
-        window.showToast?.("Đã khôi phục giao diện mặc định haeFM!");
+        window.showToast?.(tr("toast_reset_theme"));
       };
     }
     const sExport = document.getElementById("settings-btn-export");
-    if (sExport) {
-      sExport.onclick = () => document.getElementById("btn-export-theme").click();
+    if (sExport) sExport.onclick = exportThemeJson;
+
+    const btnFullSettings = document.getElementById("btn-open-full-settings");
+    if (btnFullSettings) {
+      btnFullSettings.onclick = () => {
+        document.querySelector('.nav-item[data-view="settings"]')?.click();
+        document.querySelector('.settings-tab[data-settings-tab="custom"]')?.click();
+      };
     }
 
     // Upload image/video from PC + persist in IndexedDB + auto-sync icon/accent color!
@@ -614,19 +633,19 @@ window.AuraStudio = (() => {
     async function loadLiveWallpapers(query) {
       const grid = document.getElementById("live-wp-grid");
       if (!grid) return;
-      grid.innerHTML = `<div style="grid-column:1/-1;font-size:12px;color:var(--text-muted);padding:10px 0">Searching clean MP4 videos...</div>`;
+      grid.innerHTML = `<div style="grid-column:1/-1;font-size:12px;color:var(--text-muted);padding:10px 0">${tr("live_wp_searching")}</div>`;
       try {
         const res = await fetch(`/api/wallpapers?q=${encodeURIComponent(query)}`);
         const data = await res.json();
         const vids = data.videos || [];
         if (!vids.length) {
-          grid.innerHTML = `<div style="grid-column:1/-1;font-size:12px;color:var(--text-muted);padding:10px 0">No videos found. Try another keyword (rain, anime, stars, nature)...</div>`;
+          grid.innerHTML = `<div style="grid-column:1/-1;font-size:12px;color:var(--text-muted);padding:10px 0">${tr("live_wp_empty")}</div>`;
           return;
         }
         grid.innerHTML = vids
           .map(
             (v, i) => `
-          <button class="live-wp-card" data-wp-idx="${i}" title="Apply Live MP4 Wallpaper">
+          <button class="live-wp-card" data-wp-idx="${i}" title="MP4">
             <img src="${v.thumb}" alt="" loading="lazy" />
             <span class="live-wp-badge">MP4</span>
           </button>`
@@ -641,7 +660,7 @@ window.AuraStudio = (() => {
           };
         });
       } catch {
-        grid.innerHTML = `<div style="grid-column:1/-1;font-size:12px;color:var(--text-muted)">Could not load video library.</div>`;
+        grid.innerHTML = `<div style="grid-column:1/-1;font-size:12px;color:var(--text-muted)">${tr("live_wp_error")}</div>`;
       }
     }
 
@@ -662,13 +681,16 @@ window.AuraStudio = (() => {
     });
     loadLiveWallpapers("anime");
 
-    document.getElementById("btn-apply-bg-url").onclick = () => {
-      applyCustomBgUrl(document.getElementById("bg-url-input").value);
-    };
+    const applyBgBtn = document.getElementById("btn-apply-bg-url");
+    if (applyBgBtn) {
+      applyBgBtn.onclick = () => {
+        applyCustomBgUrl(document.getElementById("bg-url-input")?.value);
+      };
+    }
     const settingsBgBtn = document.getElementById("btn-settings-apply-bg-url");
     if (settingsBgBtn) {
       settingsBgBtn.onclick = () => {
-        applyCustomBgUrl(document.getElementById("settings-bg-url-input").value);
+        applyCustomBgUrl(document.getElementById("settings-bg-url-input")?.value);
       };
     }
 
@@ -680,54 +702,56 @@ window.AuraStudio = (() => {
       btn.onclick = () => applyTheme({ visualizer: btn.dataset.vis });
     });
 
-    // Sliders
-    document.getElementById("slider-bg-dim").oninput = (e) => applyTheme({ bgDim: Number(e.target.value) });
-    document.getElementById("slider-bg-blur").oninput = (e) => applyTheme({ bgBlur: Number(e.target.value) });
-    document.getElementById("slider-effect-intensity").oninput = (e) =>
-      applyTheme({ effectIntensity: Number(e.target.value) });
-    document.getElementById("slider-vis-opacity").oninput = (e) =>
-      applyTheme({ visOpacity: Number(e.target.value) });
-    document.getElementById("slider-glass-opacity").oninput = (e) =>
-      applyTheme({ glassOpacity: Number(e.target.value) });
-    document.getElementById("slider-glass-blur").oninput = (e) =>
-      applyTheme({ glassBlur: Number(e.target.value) });
-    document.getElementById("slider-radius").oninput = (e) => applyTheme({ radius: Number(e.target.value) });
+    // Sliders (null-safe for simplified Studio panel)
+    const bindSlider = (id, key) => {
+      const el = document.getElementById(id);
+      if (el) el.oninput = (e) => applyTheme({ [key]: Number(e.target.value) });
+    };
+    bindSlider("slider-bg-dim", "bgDim");
+    bindSlider("slider-bg-blur", "bgBlur");
+    bindSlider("slider-effect-intensity", "effectIntensity");
+    bindSlider("slider-vis-opacity", "visOpacity");
+    bindSlider("slider-glass-opacity", "glassOpacity");
+    bindSlider("slider-glass-blur", "glassBlur");
+    bindSlider("slider-radius", "radius");
 
-    // Color swatches & picker
+    // Color swatches & pickers
     document.querySelectorAll(".swatch").forEach((s) => {
       s.onclick = () => applyTheme({ accent: s.dataset.color });
     });
-    document.getElementById("picker-accent").oninput = (e) => applyTheme({ accent: e.target.value });
+    const pickerAccent = document.getElementById("picker-accent");
+    if (pickerAccent) pickerAccent.oninput = (e) => applyTheme({ accent: e.target.value });
+    const settingsPickerAccent = document.getElementById("settings-picker-accent");
+    if (settingsPickerAccent) settingsPickerAccent.oninput = (e) => applyTheme({ accent: e.target.value });
 
     // Font & Vinyl
-    document.getElementById("select-font").onchange = (e) => applyTheme({ font: e.target.value });
-    document.getElementById("toggle-vinyl").onchange = (e) => applyTheme({ vinyl: e.target.checked });
+    const selectFont = document.getElementById("select-font");
+    if (selectFont) selectFont.onchange = (e) => applyTheme({ font: e.target.value });
+    const toggleVinyl = document.getElementById("toggle-vinyl");
+    if (toggleVinyl) toggleVinyl.onchange = (e) => applyTheme({ vinyl: e.target.checked });
 
     // Export / Import Theme JSON
-    document.getElementById("btn-export-theme").onclick = () => {
-      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "haefm-theme.json";
-      a.click();
-      window.showToast?.("Đã xuất file cấu hình Theme JSON!");
-    };
+    const btnExportTheme = document.getElementById("btn-export-theme");
+    if (btnExportTheme) btnExportTheme.onclick = exportThemeJson;
 
-    document.getElementById("import-theme-input").addEventListener("change", (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const imported = JSON.parse(reader.result);
-          applyTheme(imported);
-          window.showToast?.("Đã nhập Theme thành công!");
-        } catch {
-          window.showToast?.("File JSON không hợp lệ!");
-        }
-      };
-      reader.readAsText(file);
-    });
+    const importThemeInput = document.getElementById("import-theme-input");
+    if (importThemeInput) {
+      importThemeInput.addEventListener("change", (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const imported = JSON.parse(reader.result);
+            applyTheme(imported);
+            window.showToast?.(tr("toast_imported_theme"));
+          } catch {
+            window.showToast?.(tr("toast_invalid_json"));
+          }
+        };
+        reader.readAsText(file);
+      });
+    }
 
     if (state.bgUrl === "__idb_local__") {
       loadLocalWallpaperBlob().then((blob) => {
