@@ -335,10 +335,10 @@ def fetch_apple_top_50(country: str) -> list:
     return tracks
 
 
-def fetch_itunes_50(term: str, country: str) -> list:
+def fetch_itunes_50(term: str, country: str, vn_only: bool = False, limit: int = 50) -> list:
     url = (
         f"https://itunes.apple.com/search"
-        f"?term={urllib.parse.quote_plus(term)}&entity=song&country={country}&limit=50"
+        f"?term={urllib.parse.quote_plus(term)}&entity=song&country={country}&limit={limit}"
     )
     data = json.loads(http_get_text(url, timeout=8))
     tracks = []
@@ -347,6 +347,14 @@ def fetch_itunes_50(term: str, country: str) -> list:
         tid = item.get("trackId")
         name = item.get("trackName")
         artist = item.get("artistName") or ""
+        if vn_only:
+            fake_chart_item = {
+                "name": name or "",
+                "artistName": artist,
+                "genres": [{"name": item.get("primaryGenreName") or ""}],
+            }
+            if not is_vietnamese_chart_track(fake_chart_item):
+                continue
         key = (name or "").lower()
         if not tid or not name or key in seen:
             continue
@@ -364,8 +372,36 @@ def fetch_itunes_50(term: str, country: str) -> list:
             "durationText": f"{mins}:{secs:02d}" if dur > 0 else "",
             "cover": art,
         })
-        if len(tracks) >= 50:
+        if len(tracks) >= limit:
             break
+    return tracks
+
+
+def fetch_itunes_multi(terms: list, country: str, vn_only: bool = False) -> list:
+    tracks = []
+    seen = set()
+
+    def run_term(t):
+        try:
+            return fetch_itunes_50(t, country, vn_only=vn_only, limit=25)
+        except Exception:
+            return []
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        batches = list(pool.map(run_term, terms))
+
+    # Interleave results across artists/queries so the list feels diverse and rich
+    max_len = max((len(b) for b in batches), default=0)
+    for i in range(max_len):
+        for b in batches:
+            if i < len(b):
+                tr = b[i]
+                key = tr["title"].lower()
+                if key not in seen:
+                    seen.add(key)
+                    tracks.append(tr)
+                if len(tracks) >= 50:
+                    return tracks
     return tracks
 
 
@@ -428,16 +464,28 @@ def fetch_trending_50(region: str, category: str) -> list:
         if category == "trending":
             tracks = fetch_apple_top_50(country)
             if len(tracks) < 40:
-                tracks = fetch_itunes_50("V-Pop" if region == "vn" else "Top Hits Pop", country)
+                tracks = fetch_itunes_50("V-Pop" if region == "vn" else "Top Hits Pop", country, vn_only=(region == "vn"))
         elif category == "new":
-            term = "V-Pop" if region == "vn" else "Pop Hits"
-            tracks = fetch_itunes_50(term, country)
+            if region == "vn":
+                tracks = fetch_itunes_multi(
+                    ["Sơn Tùng", "SOOBIN", "HIEUTHUHAI", "tlinh", "GREY D", "Wren Evans"],
+                    "vn",
+                    vn_only=True,
+                )
+            else:
+                tracks = fetch_itunes_50("Pop Hits", country)
         elif category == "chill":
-            term = "Acoustic Indie Vietnam" if region == "vn" else "Chill Indie Pop"
-            tracks = fetch_itunes_50(term, country)
+            if region == "vn":
+                tracks = fetch_itunes_multi(
+                    ["Vũ.", "Chillies", "Ngọt", "Hoàng Dũng", "Thịnh Suy", "Hà Anh Tuấn", "Đen"],
+                    "vn",
+                    vn_only=True,
+                )
+            else:
+                tracks = fetch_itunes_50("Chill Indie Pop", country)
     except Exception:
         try:
-            tracks = fetch_itunes_50("V-Pop" if region == "vn" else "Top Hits Pop", country)
+            tracks = fetch_itunes_50("V-Pop" if region == "vn" else "Top Hits Pop", country, vn_only=(region == "vn"))
         except Exception:
             tracks = []
 
