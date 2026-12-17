@@ -22,7 +22,7 @@
     rel="stylesheet"
   />
   <script src="https://unpkg.com/lucide@latest"></script>
-  <link rel="stylesheet" href="/style.css?v=14" />
+  <link rel="stylesheet" href="/style.css?v=18" />
 </head>
 <body>
   <!-- ================= MULTI-LAYER CUSTOMIZABLE BACKGROUND ================= -->
@@ -495,6 +495,19 @@
                 <input id="settings-toggle-mv" type="checkbox" />
               </label>
             </div>
+            <div class="settings-card" style="margin-top:14px">
+              <h3><i data-lucide="keyboard"></i> Keyboard Shortcuts</h3>
+              <div class="shortcuts-grid">
+                <div><kbd>Space</kbd> Play / Pause</div>
+                <div><kbd>←</kbd> <kbd>→</kbd> Seek ±5s</div>
+                <div><kbd>↑</kbd> <kbd>↓</kbd> Volume ±5%</div>
+                <div><kbd>M</kbd> Mute / Unmute</div>
+                <div><kbd>F</kbd> Toggle Flow Mode</div>
+                <div><kbd>L</kbd> Toggle Lyrics</div>
+                <div><kbd>/</kbd> Quick Search</div>
+                <div><kbd>Esc</kbd> Exit Flow Mode</div>
+              </div>
+            </div>
           </div>
 
           <!-- SETTINGS TAB: BACKUP & ACCOUNT -->
@@ -651,11 +664,14 @@
           </div>
           <span id="player-artist" data-i18n="no_track_artist">Search or pick a song to start listening</span>
         </div>
-        <button id="btn-like-current" class="icon-btn" title="Yêu thích">
+        <button id="btn-like-current" class="icon-btn" title="Like">
           <i data-lucide="heart"></i>
         </button>
-        <button id="btn-add-to-playlist" class="icon-btn" title="Thêm vào playlist">
+        <button id="btn-add-to-playlist" class="icon-btn" title="Add to Playlist">
           <i data-lucide="list-plus"></i>
+        </button>
+        <button id="btn-share-current" class="icon-btn" title="Copy Share Link">
+          <i data-lucide="share-2"></i>
         </button>
       </div>
 
@@ -685,7 +701,10 @@
       </div>
 
       <div class="player-right">
-        <button id="btn-toggle-mv" class="icon-btn" title="Hiện/Ẩn Video MV YouTube">
+        <button id="btn-mini-pip" class="icon-btn" title="Floating Mini Player (Always on Top)">
+          <i data-lucide="picture-in-picture-2"></i>
+        </button>
+        <button id="btn-toggle-mv" class="icon-btn" title="Toggle YouTube MV">
           <i data-lucide="tv"></i>
         </button>
         <button id="btn-quick-lyrics" class="icon-btn" title="Lời bài hát">
@@ -728,30 +747,45 @@
     </nav>
   </div>
 
-  <!-- ================= VINYL FLOW MODE OVERLAY ================= -->
+  <!-- ================= VINYL FLOW MODE OVERLAY (SPLIT LYRICS) ================= -->
   <div id="zen-overlay" class="zen-overlay hidden">
-    <button id="btn-exit-zen" class="pill-btn zen-exit-btn">
-      <i data-lucide="minimize-2"></i>
-      <span data-i18n="exit_zen">Exit Flow Mode</span>
-    </button>
-    <div class="zen-center">
-      <div class="vinyl-stage" id="vinyl-stage" title="Click to Play / Pause">
-        <div class="vinyl-aura"></div>
-        <svg class="vinyl-progress-svg" viewBox="0 0 280 280">
-          <circle class="vinyl-ring-track" cx="140" cy="140" r="130" />
-          <circle id="vinyl-ring-fill" class="vinyl-ring-fill" cx="140" cy="140" r="130" />
-        </svg>
-        <div class="vinyl-disc" id="zen-art-wrap">
-          <div class="vinyl-grooves"></div>
-          <div class="vinyl-label">
-            <img id="zen-cover" src="/haefm-cover.svg" alt="haeFM Flow cover" />
+    <div class="zen-top-controls">
+      <button id="btn-toggle-flow-lyrics" class="pill-btn active" title="Toggle Split Lyrics">
+        <i data-lucide="mic-2"></i>
+        <span data-i18n="rp_lyrics">Lyrics</span>
+      </button>
+      <button id="btn-exit-zen" class="pill-btn">
+        <i data-lucide="minimize-2"></i>
+        <span data-i18n="exit_zen">Exit Flow Mode</span>
+      </button>
+    </div>
+
+    <div class="zen-split-layout" id="zen-split-layout">
+      <div class="zen-center">
+        <div class="vinyl-stage" id="vinyl-stage" title="Click to Play / Pause">
+          <div class="vinyl-aura"></div>
+          <svg class="vinyl-progress-svg" viewBox="0 0 280 280">
+            <circle class="vinyl-ring-track" cx="140" cy="140" r="130" />
+            <circle id="vinyl-ring-fill" class="vinyl-ring-fill" cx="140" cy="140" r="130" />
+          </svg>
+          <div class="vinyl-disc" id="zen-art-wrap">
+            <div class="vinyl-grooves"></div>
+            <div class="vinyl-label">
+              <img id="zen-cover" src="/haefm-cover.svg" alt="haeFM Flow cover" />
+            </div>
+            <div class="vinyl-spindle"></div>
           </div>
-          <div class="vinyl-spindle"></div>
+        </div>
+        <h2 id="zen-title">haeFM Flow</h2>
+        <p id="zen-artist" data-i18n="zen_subtitle">Deep focus in your personal sound space</p>
+        <div id="zen-lyric-line" class="zen-lyric-line"></div>
+      </div>
+
+      <div id="flow-lyrics-pane" class="flow-lyrics-pane">
+        <div id="flow-lyrics-list" class="flow-lyrics-list">
+          <div class="flow-lyric-empty">Play any song to enjoy fullscreen synced lyrics</div>
         </div>
       </div>
-      <h2 id="zen-title">haeFM Flow</h2>
-      <p id="zen-artist" data-i18n="zen_subtitle">Deep focus in your personal sound space</p>
-      <div id="zen-lyric-line" class="zen-lyric-line"></div>
     </div>
   </div>
 
@@ -869,6 +903,6 @@
   <script src="/visualizer.js?v=10"></script>
   <script src="/studio.js?v=10"></script>
   <script src="/auth.js?v=10"></script>
-  <script src="/app.js?v=17"></script>
+  <script src="/app.js?v=18"></script>
 </body>
 </html>
