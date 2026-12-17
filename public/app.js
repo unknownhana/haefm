@@ -1848,33 +1848,13 @@
       };
     });
 
-    // Download App Modal + Native 1-Click PWA Install Prompt
-    let deferredPwaPrompt = null;
+    // Download App Modal (Windows only)
     const dlModal = document.getElementById("download-modal");
-    const pwaBtn = document.getElementById("btn-pwa-install");
-
-    window.addEventListener("beforeinstallprompt", (e) => {
-      e.preventDefault();
-      deferredPwaPrompt = e;
-      pwaBtn?.classList.remove("hidden");
-    });
-
     document.getElementById("btn-download-app")?.addEventListener("click", () => {
       dlModal?.classList.remove("hidden");
     });
     document.getElementById("btn-download-close")?.addEventListener("click", () => {
       dlModal?.classList.add("hidden");
-    });
-    pwaBtn?.addEventListener("click", async () => {
-      if (!deferredPwaPrompt) return;
-      deferredPwaPrompt.prompt();
-      const res = await deferredPwaPrompt.userChoice;
-      if (res?.outcome === "accepted") {
-        window.showToast?.("Installing haeFM App ✓");
-        dlModal?.classList.add("hidden");
-      }
-      deferredPwaPrompt = null;
-      pwaBtn.classList.add("hidden");
     });
 
     // Modal close
