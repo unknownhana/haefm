@@ -1,26 +1,98 @@
-// Real-time Web Audio API + Generative Beat Visualizer
+// Real-time Web Audio API + Cozy 2D Generative Audio Visualizer (HiDPI)
 window.AuraVisualizer = (() => {
   const canvas = document.getElementById("visualizer-canvas");
   const ctx = canvas.getContext("2d");
 
   let width = 0;
   let height = 0;
+  let dpr = 1;
   let style = "bars"; // none | bars | wave | ring | mirror
   let opacity = 0.75;
   let accentRGB = "30, 215, 96";
+  let palette = {
+    primary: [30, 215, 96],
+    secondary: [110, 235, 190],
+    pastel: [200, 255, 230],
+  };
   let isPlaying = false;
   let useRealAudio = false;
 
   let audioCtx = null;
   let analyser = null;
   let sourceNode = null;
-  let dataArray = new Uint8Array(64);
+  let dataArray = new Uint8Array(128);
   let simData = new Float32Array(64);
+  let peaks = new Float32Array(64);
   let t = 0;
+  let smoothBass = 0;
+
+  // Cute ambient particles for Halo Pulse & Bubble Mirror
+  const ringSparks = [];
+  const bubbles = [];
+
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h = 0, s = 0, l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    return [h, s, l];
+  }
+
+  function hslToRgb(h, s, l) {
+    h = ((h % 1) + 1) % 1;
+    const hue2rgb = (p, q, x) => {
+      if (x < 0) x += 1;
+      if (x > 1) x -= 1;
+      if (x < 1 / 6) return p + (q - p) * 6 * x;
+      if (x < 1 / 2) return q;
+      if (x < 2 / 3) return p + (q - p) * (2 / 3 - x) * 6;
+      return p;
+    };
+    let r, g, b;
+    if (s === 0) {
+      r = g = b = l;
+    } else {
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      const p = 2 * l - q;
+      r = hue2rgb(p, q, h + 1 / 3);
+      g = hue2rgb(p, q, h);
+      b = hue2rgb(p, q, h - 1 / 3);
+    }
+    return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+  }
+
+  function updatePalette(rgbStr) {
+    const parts = (rgbStr || "30, 215, 96").split(",").map((n) => Math.max(0, Math.min(255, Number(n.trim()) || 0)));
+    const [r, g, b] = parts.length === 3 ? parts : [30, 215, 96];
+    const [h, s, l] = rgbToHsl(r, g, b);
+    // For monochrome/white accents, give a dreamy pearl-lavender secondary tint
+    const secondary = s < 0.12
+      ? [186, 215, 255]
+      : hslToRgb(h + 0.09, Math.min(0.95, s + 0.08), Math.min(0.78, l + 0.08));
+    const pastel = s < 0.12
+      ? [248, 250, 252]
+      : hslToRgb(h - 0.06, Math.min(0.9, s * 0.85), Math.min(0.88, Math.max(0.72, l + 0.18)));
+    palette = { primary: [r, g, b], secondary, pastel };
+  }
+
+  function rgba(arr, a) {
+    return `rgba(${arr[0]}, ${arr[1]}, ${arr[2]}, ${a})`;
+  }
 
   function resize() {
-    width = canvas.width = window.innerWidth;
-    height = canvas.height = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
   function connectAudioElement(audioEl) {
@@ -29,7 +101,7 @@ window.AuraVisualizer = (() => {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       audioCtx = new AudioCtx();
       analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 128;
+      analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.82;
       sourceNode = audioCtx.createMediaElementSource(audioEl);
       sourceNode.connect(analyser);
@@ -51,119 +123,416 @@ window.AuraVisualizer = (() => {
     if (useRealAudio && analyser && isPlaying) {
       analyser.getByteFrequencyData(dataArray);
       for (let i = 0; i < count; i++) {
-        simData[i] = dataArray[i] / 255;
+        // Slight perceptual curve so mids & highs dance nicely too
+        const raw = dataArray[i] / 255;
+        const shaped = Math.pow(raw, 0.92);
+        simData[i] += (shaped - simData[i]) * 0.35;
       }
-      return simData;
+    } else {
+      // Musical multi-band beat-reactive spectrum for YouTube IFrame mode
+      t += isPlaying ? 0.068 : 0.012;
+      const kick = isPlaying ? Math.pow(Math.max(0, Math.sin(t * 2.1)), 5) * 0.55 : 0;
+      const snare = isPlaying ? Math.pow(Math.max(0, Math.sin(t * 1.05 + 1.5)), 6) * 0.35 : 0;
+      const swell = isPlaying ? 0.5 + 0.5 * Math.sin(t * 0.42) : 0;
+
+      for (let i = 0; i < count; i++) {
+        const norm = i / count;
+        let target;
+        if (isPlaying) {
+          const bassBand = Math.exp(-norm * 4.5) * (0.28 + kick + 0.16 * Math.sin(t * 1.4 + i * 0.25));
+          const midBand = Math.exp(-Math.pow((norm - 0.38) * 3.2, 2)) * (0.22 + snare + 0.26 * Math.abs(Math.sin(t * 1.25 + i * 0.37)) * (0.65 + 0.35 * swell));
+          const highBand = Math.exp(-Math.pow((norm - 0.78) * 3.0, 2)) * (0.14 + 0.24 * Math.abs(Math.cos(t * 2.05 - i * 0.45)));
+          target = Math.min(1, bassBand + midBand + highBand);
+        } else {
+          target = 0.035 + 0.022 * Math.sin(t * 1.2 + i * 0.28);
+        }
+        simData[i] += (target - simData[i]) * 0.16;
+      }
     }
 
-    // Smooth beat-reactive generative spectrum for YouTube IFrame mode
-    t += isPlaying ? 0.085 : 0.015;
-    const beat = isPlaying ? Math.pow(Math.max(0, Math.sin(t * 1.9)), 3) * 0.45 : 0;
+    // Update smooth bass & peak-hold caps
+    let bassSum = 0;
+    for (let i = 0; i < 8; i++) bassSum += simData[i];
+    const bassNow = bassSum / 8;
+    smoothBass += (bassNow - smoothBass) * 0.2;
+
     for (let i = 0; i < count; i++) {
-      const norm = i / count;
-      const target = isPlaying
-        ? Math.min(
-            1,
-            (0.18 +
-              0.38 * Math.abs(Math.sin(t * 0.9 + i * 0.31)) +
-              0.24 * Math.abs(Math.cos(t * 1.45 - i * 0.19)) +
-              beat * (1 - norm * 0.7)) *
-              (1.05 - norm * 0.45)
-          )
-        : 0.03 + 0.02 * Math.sin(t + i * 0.25);
-      simData[i] += (target - simData[i]) * 0.18;
+      if (simData[i] >= peaks[i]) peaks[i] = simData[i];
+      else peaks[i] = Math.max(simData[i], peaks[i] - 0.0085);
     }
     return simData;
+  }
+
+  // 1. GLOW BARS (Cozy AudioMotion-inspired rounded pills + floating peak dots + soft reflection)
+  function drawGlowBars(spec) {
+    const barCount = Math.min(52, Math.max(24, Math.floor(width / 26)));
+    const totalW = Math.min(width * 0.92, barCount * 22);
+    const startX = (width - totalW) / 2;
+    const step = totalW / barCount;
+    const barW = Math.max(5, step * 0.56);
+    const baseY = height - 88;
+    const maxH = Math.min(230, height * 0.28);
+
+    ctx.save();
+    for (let i = 0; i < barCount; i++) {
+      // Mirror frequency subtly so edges stay balanced and pleasing
+      const idx = Math.floor((Math.abs(i - (barCount - 1) / 2) / ((barCount - 1) / 2)) * 44);
+      const v = spec[idx];
+      const p = peaks[idx];
+      const h = Math.max(6, v * maxH);
+      const x = startX + i * step + (step - barW) / 2;
+      const y = baseY - h;
+
+      // Main rounded glowing pill bar
+      const grad = ctx.createLinearGradient(x, y, x, baseY);
+      grad.addColorStop(0, rgba(palette.pastel, 0.95));
+      grad.addColorStop(0.45, rgba(palette.primary, 0.85));
+      grad.addColorStop(1, rgba(palette.secondary, 0.18));
+
+      ctx.shadowColor = rgba(palette.primary, 0.45);
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(x, y, barW, h, barW / 2);
+      ctx.fill();
+
+      // Cute floating peak-hold dot
+      const peakY = baseY - Math.max(10, p * maxH) - 7;
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = rgba(palette.pastel, 0.92);
+      ctx.beginPath();
+      ctx.arc(x + barW / 2, peakY, Math.max(2.2, barW * 0.34), 0, Math.PI * 2);
+      ctx.fill();
+
+      // Soft mirror reflection underneath
+      ctx.shadowBlur = 0;
+      const refH = h * 0.32;
+      const refGrad = ctx.createLinearGradient(x, baseY + 4, x, baseY + 4 + refH);
+      refGrad.addColorStop(0, rgba(palette.primary, 0.24));
+      refGrad.addColorStop(1, rgba(palette.primary, 0));
+      ctx.fillStyle = refGrad;
+      ctx.beginPath();
+      ctx.roundRect(x, baseY + 4, barW, refH, barW / 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 2. AURORA SILK (Apple SiriWave-inspired 4-layer glowing 2D silk ribbons + shimmer dots)
+  function drawAuroraSilk(spec) {
+    const baseY = height * 0.72;
+    const layers = [
+      { color: palette.secondary, amp: 135, speed: 0.72, freq: 1.5, phase: 0.0, alpha: 0.34, width: 2.0 },
+      { color: palette.primary, amp: 165, speed: 0.95, freq: 2.1, phase: 1.4, alpha: 0.48, width: 2.6 },
+      { color: palette.pastel, amp: 115, speed: 1.25, freq: 2.8, phase: 2.8, alpha: 0.42, width: 2.2 },
+      { color: palette.primary, amp: 85, speed: 1.55, freq: 3.4, phase: 4.1, alpha: 0.65, width: 1.8 },
+    ];
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+
+    const pts = 72;
+    layers.forEach((layer, li) => {
+      const points = [];
+      for (let i = 0; i <= pts; i++) {
+        const u = i / pts;
+        const x = u * width;
+        // Bell envelope so wave tapers gracefully at screen edges (like SiriWave)
+        const env = Math.pow(Math.sin(u * Math.PI), 1.45);
+        const specIdx = Math.min(63, Math.floor(Math.abs(u - 0.5) * 2 * 48));
+        const energy = 0.12 + spec[specIdx] * 0.9 + smoothBass * 0.35;
+        const waveY =
+          Math.sin(u * Math.PI * 2 * layer.freq + t * layer.speed + layer.phase) *
+          layer.amp *
+          env *
+          energy;
+        const subWave =
+          Math.cos(u * Math.PI * 3.5 - t * (layer.speed * 0.7) + li) *
+          (layer.amp * 0.25) *
+          env *
+          energy;
+        points.push([x, baseY + waveY + subWave]);
+      }
+
+      // Soft translucent fill under silk curve
+      ctx.beginPath();
+      ctx.moveTo(0, height);
+      ctx.lineTo(points[0][0], points[0][1]);
+      for (let i = 1; i < points.length; i++) {
+        const xc = (points[i - 1][0] + points[i][0]) / 2;
+        const yc = (points[i - 1][1] + points[i][1]) / 2;
+        ctx.quadraticCurveTo(points[i - 1][0], points[i - 1][1], xc, yc);
+      }
+      ctx.lineTo(width, height);
+      ctx.closePath();
+
+      const fillGrad = ctx.createLinearGradient(0, baseY - layer.amp, 0, height);
+      fillGrad.addColorStop(0, rgba(layer.color, layer.alpha * 0.52));
+      fillGrad.addColorStop(0.65, rgba(layer.color, layer.alpha * 0.14));
+      fillGrad.addColorStop(1, rgba(layer.color, 0));
+      ctx.fillStyle = fillGrad;
+      ctx.fill();
+
+      // Glowing silk stroke
+      ctx.beginPath();
+      ctx.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < points.length; i++) {
+        const xc = (points[i - 1][0] + points[i][0]) / 2;
+        const yc = (points[i - 1][1] + points[i][1]) / 2;
+        ctx.quadraticCurveTo(points[i - 1][0], points[i - 1][1], xc, yc);
+      }
+      ctx.shadowColor = rgba(layer.color, 0.75);
+      ctx.shadowBlur = 16;
+      ctx.strokeStyle = rgba(layer.color, Math.min(1, layer.alpha + 0.35));
+      ctx.lineWidth = layer.width;
+      ctx.stroke();
+
+      // Cute shimmering stardust dots along the top silk crest
+      if (li === 2 && isPlaying) {
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = rgba(palette.pastel, 0.85);
+        for (let i = 8; i < points.length - 8; i += 6) {
+          const r = 1.6 + spec[i % 48] * 2.4;
+          ctx.beginPath();
+          ctx.arc(points[i][0], points[i][1] - 4, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    });
+
+    ctx.restore();
+  }
+
+  // 3. HALO PULSE (Cute 2D NCS/Wave.js ring that hugs the spinning Vinyl in Flow Mode + stardust sparks)
+  function drawHaloPulse(spec) {
+    let cx = width / 2;
+    let cy = height * 0.46;
+    let baseR = Math.min(width, height) * 0.17;
+
+    // Dynamically lock onto the vinyl disc when Flow Mode (Zen Overlay) is active!
+    const zenOverlay = document.getElementById("zen-overlay");
+    const zenCover = document.getElementById("zen-cover");
+    if (zenOverlay && !zenOverlay.classList.contains("hidden") && zenCover) {
+      const rect = zenCover.getBoundingClientRect();
+      if (rect.width > 40) {
+        cx = rect.left + rect.width / 2;
+        cy = rect.top + rect.height / 2;
+        baseR = rect.width / 2 + 16;
+      }
+    }
+
+    const pulseR = baseR + smoothBass * 14;
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+
+    // Soft breathing pastel aura behind ring
+    const aura = ctx.createRadialGradient(cx, cy, baseR * 0.65, cx, cy, pulseR + 125);
+    aura.addColorStop(0, rgba(palette.primary, 0.24 + smoothBass * 0.22));
+    aura.addColorStop(0.55, rgba(palette.secondary, 0.1 + smoothBass * 0.12));
+    aura.addColorStop(1, rgba(palette.primary, 0));
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(cx, cy, pulseR + 125, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Smooth organic closed aura spline ring
+    const segs = 64;
+    const ringPts = [];
+    for (let i = 0; i < segs; i++) {
+      const angle = (i / segs) * Math.PI * 2 - Math.PI / 2;
+      // Symmetric around vertical axis for pleasing balance
+      const sym = i < segs / 2 ? i : segs - i;
+      const v = spec[Math.min(48, Math.floor((sym / (segs / 2)) * 42))];
+      const r = pulseR + 8 + v * 68;
+      ringPts.push([cx + Math.cos(angle) * r, cy + Math.sin(angle) * r]);
+    }
+
+    ctx.beginPath();
+    for (let i = 0; i < segs; i++) {
+      const cur = ringPts[i];
+      const next = ringPts[(i + 1) % segs];
+      const mx = (cur[0] + next[0]) / 2;
+      const my = (cur[1] + next[1]) / 2;
+      if (i === 0) {
+        const prev = ringPts[segs - 1];
+        ctx.moveTo((prev[0] + cur[0]) / 2, (prev[1] + cur[1]) / 2);
+      }
+      ctx.quadraticCurveTo(cur[0], cur[1], mx, my);
+    }
+    ctx.closePath();
+    ctx.fillStyle = rgba(palette.primary, 0.1);
+    ctx.fill();
+    ctx.shadowColor = rgba(palette.pastel, 0.75);
+    ctx.shadowBlur = 14;
+    ctx.strokeStyle = rgba(palette.pastel, 0.72);
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Delicate rounded radial petals + glowing pearl tips
+    const petals = 60;
+    for (let i = 0; i < petals; i++) {
+      const angle = (i / petals) * Math.PI * 2 - Math.PI / 2;
+      const sym = i < petals / 2 ? i : petals - i;
+      const v = spec[Math.min(48, Math.floor((sym / (petals / 2)) * 44))];
+      const barLen = 6 + v * 74;
+      const x1 = cx + Math.cos(angle) * (pulseR + 2);
+      const y1 = cy + Math.sin(angle) * (pulseR + 2);
+      const x2 = cx + Math.cos(angle) * (pulseR + 2 + barLen);
+      const y2 = cy + Math.sin(angle) * (pulseR + 2 + barLen);
+
+      const grad = ctx.createLinearGradient(x1, y1, x2, y2);
+      grad.addColorStop(0, rgba(palette.secondary, 0.35));
+      grad.addColorStop(0.6, rgba(palette.primary, 0.85));
+      grad.addColorStop(1, rgba(palette.pastel, 0.98));
+
+      ctx.shadowColor = rgba(palette.primary, 0.55);
+      ctx.shadowBlur = 8;
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+
+    // Spawn cute floating stardust sparks on bass beats
+    if (isPlaying && smoothBass > 0.24 && ringSparks.length < 48 && Math.random() < 0.45) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 0.7 + Math.random() * 1.4 + smoothBass * 1.6;
+      ringSparks.push({
+        x: cx + Math.cos(ang) * (pulseR + 12),
+        y: cy + Math.sin(ang) * (pulseR + 12),
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        r: 1.5 + Math.random() * 2.5,
+        life: 1,
+        decay: 0.012 + Math.random() * 0.014,
+        color: Math.random() > 0.4 ? palette.pastel : palette.secondary,
+      });
+    }
+
+    for (let i = ringSparks.length - 1; i >= 0; i--) {
+      const s = ringSparks[i];
+      s.x += s.vx;
+      s.y += s.vy;
+      s.life -= s.decay;
+      if (s.life <= 0) {
+        ringSparks.splice(i, 1);
+        continue;
+      }
+      ctx.shadowColor = rgba(s.color, 0.8);
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = rgba(s.color, s.life * 0.9);
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r * s.life, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // 4. BUBBLE MIRROR (Cute symmetric glowing pills + dreamy floating music bubbles)
+  function drawBubbleMirror(spec) {
+    const half = 26;
+    const midX = width / 2;
+    const midY = height * 0.7;
+    const span = Math.min(width * 0.44, 520);
+    const step = span / half;
+    const barW = Math.max(5, step * 0.56);
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+
+    // Soft center horizon glow line
+    const lineGrad = ctx.createLinearGradient(midX - span, midY, midX + span, midY);
+    lineGrad.addColorStop(0, rgba(palette.primary, 0));
+    lineGrad.addColorStop(0.5, rgba(palette.pastel, 0.45));
+    lineGrad.addColorStop(1, rgba(palette.primary, 0));
+    ctx.strokeStyle = lineGrad;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(midX - span, midY);
+    ctx.lineTo(midX + span, midY);
+    ctx.stroke();
+
+    for (let i = 0; i < half; i++) {
+      const v = spec[Math.floor((i / half) * 44)];
+      const h = Math.max(8, v * 150);
+      const grad = ctx.createLinearGradient(0, midY - h / 2, 0, midY + h / 2);
+      grad.addColorStop(0, rgba(palette.pastel, 0.92));
+      grad.addColorStop(0.5, rgba(palette.primary, 0.82));
+      grad.addColorStop(1, rgba(palette.secondary, 0.85));
+
+      ctx.shadowColor = rgba(palette.primary, 0.45);
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = grad;
+
+      const xRight = midX + i * step + (step - barW) / 2;
+      const xLeft = midX - (i + 1) * step + (step - barW) / 2;
+      ctx.beginPath();
+      ctx.roundRect(xRight, midY - h / 2, barW, h, barW / 2);
+      ctx.roundRect(xLeft, midY - h / 2, barW, h, barW / 2);
+      ctx.fill();
+    }
+
+    // Spawn cute translucent music bubbles rising softly from the bars
+    if (isPlaying && bubbles.length < 32 && Math.random() < 0.22 + smoothBass * 0.35) {
+      const offset = (Math.random() * 2 - 1) * span * 0.9;
+      bubbles.push({
+        x: midX + offset,
+        y: midY - 10 - Math.random() * 30,
+        vy: -(0.6 + Math.random() * 1.1 + smoothBass * 0.9),
+        drift: (Math.random() - 0.5) * 0.6,
+        phase: Math.random() * Math.PI * 2,
+        r: 4 + Math.random() * 9 + smoothBass * 5,
+        life: 1,
+        decay: 0.006 + Math.random() * 0.007,
+        color: Math.random() > 0.5 ? palette.pastel : palette.secondary,
+      });
+    }
+
+    for (let i = bubbles.length - 1; i >= 0; i--) {
+      const b = bubbles[i];
+      b.y += b.vy;
+      b.x += Math.sin(t * 1.4 + b.phase) * 0.55 + b.drift;
+      b.life -= b.decay;
+      if (b.life <= 0) {
+        bubbles.splice(i, 1);
+        continue;
+      }
+      ctx.shadowBlur = 8;
+      ctx.shadowColor = rgba(b.color, 0.45);
+      ctx.fillStyle = rgba(b.color, b.life * 0.22);
+      ctx.strokeStyle = rgba(b.color, b.life * 0.72);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cute tiny specular highlight dot inside bubble
+      ctx.fillStyle = `rgba(255, 255, 255, ${b.life * 0.75})`;
+      ctx.beginPath();
+      ctx.arc(b.x - b.r * 0.32, b.y - b.r * 0.32, Math.max(1.1, b.r * 0.2), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
   }
 
   function draw() {
     ctx.clearRect(0, 0, width, height);
     if (style !== "none") {
       const spec = getSpectrum();
-      const len = spec.length;
       ctx.save();
       ctx.globalAlpha = opacity;
 
-      if (style === "bars") {
-        const barCount = 56;
-        const gap = 6;
-        const barW = Math.max(4, (width - gap * barCount) / barCount);
-        const maxH = Math.min(260, height * 0.34);
-        for (let i = 0; i < barCount; i++) {
-          const v = spec[i % len];
-          const h = Math.max(4, v * maxH);
-          const x = i * (barW + gap) + gap * 0.5;
-          const y = height - h;
-          const grad = ctx.createLinearGradient(x, y, x, height);
-          grad.addColorStop(0, `rgba(${accentRGB}, 0.95)`);
-          grad.addColorStop(1, `rgba(${accentRGB}, 0.08)`);
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.roundRect(x, y, barW, h, [6, 6, 0, 0]);
-          ctx.fill();
-        }
-      } else if (style === "wave") {
-        const baseY = height * 0.78;
-        ctx.beginPath();
-        ctx.moveTo(0, height);
-        for (let i = 0; i < len; i++) {
-          const x = (i / (len - 1)) * width;
-          const y = baseY - spec[i] * 170;
-          if (i === 0) ctx.lineTo(x, y);
-          else {
-            const prevX = ((i - 1) / (len - 1)) * width;
-            const prevY = baseY - spec[i - 1] * 170;
-            const cx = (prevX + x) / 2;
-            ctx.quadraticCurveTo(prevX, prevY, cx, (prevY + y) / 2);
-          }
-        }
-        ctx.lineTo(width, height);
-        ctx.closePath();
-        const grad = ctx.createLinearGradient(0, baseY - 180, 0, height);
-        grad.addColorStop(0, `rgba(${accentRGB}, 0.55)`);
-        grad.addColorStop(1, `rgba(${accentRGB}, 0.02)`);
-        ctx.fillStyle = grad;
-        ctx.fill();
-        ctx.strokeStyle = `rgba(${accentRGB}, 0.95)`;
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-      } else if (style === "ring") {
-        const cx = width / 2;
-        const cy = height / 2 - 20;
-        const baseR = Math.min(width, height) * 0.2;
-        const bars = 64;
-        for (let i = 0; i < bars; i++) {
-          const angle = (i / bars) * Math.PI * 2 - Math.PI / 2;
-          const v = spec[i % len];
-          const lenBar = 8 + v * 90;
-          const x1 = cx + Math.cos(angle) * baseR;
-          const y1 = cy + Math.sin(angle) * baseR;
-          const x2 = cx + Math.cos(angle) * (baseR + lenBar);
-          const y2 = cy + Math.sin(angle) * (baseR + lenBar);
-          ctx.strokeStyle = `rgba(${accentRGB}, ${0.35 + v * 0.65})`;
-          ctx.lineWidth = 4;
-          ctx.lineCap = "round";
-          ctx.beginPath();
-          ctx.moveTo(x1, y1);
-          ctx.lineTo(x2, y2);
-          ctx.stroke();
-        }
-      } else if (style === "mirror") {
-        const half = 32;
-        const midX = width / 2;
-        const midY = height * 0.72;
-        const step = (width * 0.46) / half;
-        for (let i = 0; i < half; i++) {
-          const v = spec[i];
-          const h = 6 + v * 130;
-          const alpha = 0.25 + v * 0.75;
-          ctx.fillStyle = `rgba(${accentRGB}, ${alpha})`;
-          ctx.beginPath();
-          ctx.roundRect(midX + i * step, midY - h / 2, step * 0.62, h, 4);
-          ctx.roundRect(midX - (i + 1) * step, midY - h / 2, step * 0.62, h, 4);
-          ctx.fill();
-        }
-      }
+      if (style === "bars") drawGlowBars(spec);
+      else if (style === "wave") drawAuroraSilk(spec);
+      else if (style === "ring") drawHaloPulse(spec);
+      else if (style === "mirror") drawBubbleMirror(spec);
 
       ctx.restore();
     }
@@ -171,6 +540,7 @@ window.AuraVisualizer = (() => {
   }
 
   window.addEventListener("resize", resize);
+  updatePalette(accentRGB);
   resize();
   draw();
 
@@ -185,6 +555,7 @@ window.AuraVisualizer = (() => {
     },
     setAccentRGB(rgb) {
       accentRGB = rgb || "30, 215, 96";
+      updatePalette(accentRGB);
     },
     setPlaybackState(playing, isRealAudioSource) {
       isPlaying = Boolean(playing);
