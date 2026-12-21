@@ -15,7 +15,9 @@ from pathlib import Path
 TRENDING_CACHE = {}
 WALLPAPER_CACHE = {}
 RADIO_CACHE = {}
+EMBED_CACHE = {}
 CACHE_TTL_SECONDS = 600
+EMBED_CACHE_TTL_SECONDS = 1800
 
 PORT = int(os.environ.get("PORT", "8765"))
 HOST = "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1"
@@ -109,6 +111,80 @@ def search_youtube(query: str, limit: int = 18, filter_compilations: bool = Fals
 
     walk(data)
     return results
+
+
+def is_youtube_embeddable(video_id: str) -> bool:
+    if not video_id:
+        return False
+    now = time.time()
+    cached = EMBED_CACHE.get(video_id)
+    if cached and (now - cached[0]) < EMBED_CACHE_TTL_SECONDS:
+        return cached[1]
+    try:
+        html = http_get_text(f"https://www.youtube.com/watch?v={urllib.parse.quote(video_id)}", timeout=6)
+        status_m = re.search(r'"playabilityStatus":\{"status":"([^"]+)"', html)
+        embed_m = re.search(r'"playableInEmbed":(true|false)', html)
+        status_ok = (status_m.group(1) == "OK") if status_m else True
+        embed_ok = (embed_m.group(1) == "true") if embed_m else True
+        ok = bool(status_ok and embed_ok)
+    except Exception:
+        ok = False
+    EMBED_CACHE[video_id] = (now, ok)
+    return ok
+
+
+def clean_track_title(title: str) -> str:
+    s = re.sub(r"[\(\[\{][^)\]\}]*(official|mv|m/v|video|audio|lyric|hd|4k|visualizer|live)[^)\]\}]*[\)\]\}]", " ", title or "", flags=re.IGNORECASE)
+    s = re.sub(r"\b(official\s*m/?v|official\s*music\s*video|official\s*video|official\s*audio)\b", " ", s, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", s).strip() or (title or "").strip()
+
+
+def pick_embeddable_youtube(candidates: list, exclude_ids: set = None):
+    exclude = exclude_ids or set()
+    filtered = [c for c in (candidates or []) if c.get("videoId") and c["videoId"] not in exclude]
+    if not filtered:
+        return None
+    batch = filtered[:5]
+    with ThreadPoolExecutor(max_workers=len(batch)) as ex:
+        flags = list(ex.map(lambda c: is_youtube_embeddable(c["videoId"]), batch))
+    for cand, ok in zip(batch, flags):
+        if ok:
+            return cand
+    return None
+
+
+def find_embeddable_youtube_fallback(title: str, artist: str = "", exclude_ids: set = None):
+    exclude = set(exclude_ids or set())
+    base_title = clean_track_title(title)
+    clean_artist = (artist or "").strip()
+    if clean_artist.lower() in ("youtube", "various artists", "unknown"):
+        clean_artist = ""
+
+    queries = []
+    if clean_artist and clean_artist.lower() not in base_title.lower():
+        queries.append(f"{base_title} {clean_artist} lyrics")
+        queries.append(f"{base_title} {clean_artist} audio")
+        queries.append(f"{base_title} {clean_artist}")
+    else:
+        queries.append(f"{base_title} lyrics")
+        queries.append(f"{base_title} audio")
+        queries.append(base_title)
+
+    checked_ids = set(exclude)
+    for q in queries:
+        if not q.strip():
+            continue
+        try:
+            hits = search_youtube(q, limit=6, filter_compilations=True)
+            best = pick_embeddable_youtube(hits, checked_ids)
+            if best:
+                return best
+            for h in hits[:5]:
+                if h.get("videoId"):
+                    checked_ids.add(h["videoId"])
+        except Exception:
+            continue
+    return None
 
 
 def normalize_vi(text: str) -> str:
@@ -643,12 +719,12 @@ def fetch_radio_stations(tag: str = "vn", query: str = "", limit: int = 30) -> l
 
 
 def import_spotify_playlist(url: str) -> dict:
-    m = re.search(r"spotify\.com/(?:embed/)?playlist/([a-zA-Z0-9]+)", url or "")
+    m = re.search(r"spotify\.com/(?:embed/)?(playlist|album)/([a-zA-Z0-9]+)", url or "")
     if not m:
-        return {"found": False, "error": "Invalid Spotify playlist URL"}
-    pid = m.group(1)
-    embed_url = f"https://open.spotify.com/embed/playlist/{pid}"
-    html = http_get_text(embed_url, timeout=10)
+        return {"found": False, "error": "Invalid Spotify playlist or album URL"}
+    kind, pid = m.group(1), m.group(2)
+    embed_url = f"https://open.spotify.com/embed/{kind}/{pid}"
+    html = http_get_text(embed_url, timeout=12)
 
     next_match = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.DOTALL)
     if not next_match:
@@ -668,7 +744,7 @@ def import_spotify_playlist(url: str) -> dict:
     track_list = entity.get("trackList") or []
 
     tracks = []
-    for idx, item in enumerate(track_list[:50]):
+    for idx, item in enumerate(track_list[:100]):
         title = (item.get("title") or "").strip()
         artist = (item.get("subtitle") or "").strip()
         if not title:
@@ -686,7 +762,286 @@ def import_spotify_playlist(url: str) -> dict:
             "cover": pl_cover,
         })
 
-    return {"found": bool(tracks), "title": pl_name, "cover": pl_cover, "tracks": tracks}
+    return {"found": bool(tracks), "title": pl_name, "cover": pl_cover, "tracks": tracks, "platform": "Spotify"}
+
+
+def import_youtube_playlist(url: str) -> dict:
+    m = re.search(r"[?&]list=([a-zA-Z0-9_-]+)", url or "")
+    if not m:
+        return {"found": False, "error": "Invalid YouTube playlist URL (missing list= ID)"}
+    list_id = m.group(1)
+    yt_url = f"https://www.youtube.com/playlist?list={urllib.parse.quote(list_id)}&hl=en"
+    html = http_get_text(yt_url, timeout=12)
+
+    data = None
+    for pat in (
+        r"var\s+ytInitialData\s*=\s*(\{.*?\});\s*</script>",
+        r"window\[\"ytInitialData\"\]\s*=\s*(\{.*?\});\s*",
+    ):
+        mm = re.search(pat, html, re.DOTALL)
+        if mm:
+            try:
+                data = json.loads(mm.group(1))
+                break
+            except Exception:
+                continue
+    if not data:
+        return {"found": False, "error": "Could not read YouTube playlist (make sure it is Public or Unlisted)"}
+
+    pl_name = (
+        data.get("metadata", {})
+        .get("playlistMetadataRenderer", {})
+        .get("title")
+        or "YouTube Playlist"
+    )
+    tracks = []
+    seen = set()
+
+    def walk(node):
+        if len(tracks) >= 100:
+            return
+        if isinstance(node, dict):
+            pvr = (
+                node.get("playlistVideoRenderer")
+                or node.get("playlistPanelVideoRenderer")
+                or node.get("videoRenderer")
+            )
+            if not isinstance(pvr, dict) and isinstance(node.get("videoId"), str) and isinstance(node.get("title"), dict):
+                pvr = node
+            if isinstance(pvr, dict):
+                vid = pvr.get("videoId")
+                if vid and vid not in seen:
+                    seen.add(vid)
+                    title_obj = pvr.get("title") or {}
+                    title_runs = title_obj.get("runs") or []
+                    title = "".join(r.get("text", "") for r in title_runs).strip() or (title_obj.get("simpleText") or "").strip()
+                    byline_obj = pvr.get("shortBylineText") or pvr.get("longBylineText") or pvr.get("ownerText") or {}
+                    byline_runs = byline_obj.get("runs") or []
+                    artist = "".join(r.get("text", "") for r in byline_runs).strip() or (byline_obj.get("simpleText") or "").strip() or "YouTube"
+                    dur = int(pvr.get("lengthSeconds") or 0)
+                    dur_text = (pvr.get("lengthText") or {}).get("simpleText", "")
+                    if not dur_text and dur > 0:
+                        mins, secs = divmod(dur, 60)
+                        dur_text = f"{mins}:{secs:02d}"
+                    if title and title.lower() not in ("[deleted video]", "[private video]"):
+                        tracks.append({
+                            "id": f"yt_{vid}",
+                            "videoId": vid,
+                            "source": "youtube",
+                            "title": title,
+                            "artist": artist,
+                            "duration": dur,
+                            "durationText": dur_text,
+                            "cover": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                        })
+            lvm = node.get("lockupViewModel")
+            if isinstance(lvm, dict):
+                vid = lvm.get("contentId")
+                if isinstance(vid, str) and len(vid) == 11 and vid not in seen:
+                    seen.add(vid)
+                    meta = (lvm.get("metadata") or {}).get("lockupMetadataViewModel") or {}
+                    title = ((meta.get("title") or {}).get("content") or "").strip()
+                    artist = "YouTube"
+                    rows = (((meta.get("metadata") or {}).get("contentMetadataViewModel") or {}).get("metadataRows") or [])
+                    if rows and isinstance(rows[0], dict):
+                        parts = rows[0].get("metadataParts") or []
+                        if parts and isinstance(parts[0], dict):
+                            artist = ((parts[0].get("text") or {}).get("content") or "YouTube").strip()
+                    if title:
+                        tracks.append({
+                            "id": f"yt_{vid}",
+                            "videoId": vid,
+                            "source": "youtube",
+                            "title": title,
+                            "artist": artist,
+                            "duration": 0,
+                            "durationText": "",
+                            "cover": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                        })
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(data)
+    pl_cover = tracks[0]["cover"] if tracks else ""
+    return {"found": bool(tracks), "title": pl_name, "cover": pl_cover, "tracks": tracks, "platform": "YouTube"}
+
+
+def import_generic_url_playlist(url: str) -> dict:
+    html = http_get_text(url, timeout=12)
+    tracks = []
+    pl_name = "Imported Playlist"
+    pl_cover = ""
+
+    og_title = re.search(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)["\']', html, re.IGNORECASE)
+    if og_title:
+        pl_name = html_unescape(og_title.group(1)).strip()
+    og_img = re.search(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']', html, re.IGNORECASE)
+    if og_img:
+        pl_cover = html_unescape(og_img.group(1)).strip()
+
+    # 1. Try JSON-LD (Apple Music, SoundCloud, Deezer, Bandcamp, etc.)
+    for ld_match in re.finditer(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', html, re.DOTALL | re.IGNORECASE):
+        try:
+            obj = json.loads(ld_match.group(1).strip())
+            nodes = obj if isinstance(obj, list) else [obj]
+            for node in nodes:
+                if not isinstance(node, dict):
+                    continue
+                if node.get("name") and pl_name == "Imported Playlist":
+                    pl_name = str(node.get("name")).strip()
+                tlist = node.get("track") or (node.get("tracks") or {}).get("items") or []
+                if isinstance(tlist, dict):
+                    tlist = tlist.get("itemListElement") or []
+                if isinstance(tlist, list):
+                    for idx, item in enumerate(tlist[:100]):
+                        rec = item.get("item") if isinstance(item, dict) and isinstance(item.get("item"), dict) else item
+                        if not isinstance(rec, dict):
+                            continue
+                        t = (rec.get("name") or rec.get("title") or "").strip()
+                        by = rec.get("byArtist") or rec.get("author") or {}
+                        if isinstance(by, list):
+                            a = ", ".join(x.get("name", "") for x in by if isinstance(x, dict)).strip()
+                        elif isinstance(by, dict):
+                            a = (by.get("name") or "").strip()
+                        else:
+                            a = str(by or "").strip()
+                        if t:
+                            tracks.append({
+                                "id": f"imp_{abs(hash((t, a, idx))) % 10000000}",
+                                "source": "itunes_pending",
+                                "title": t,
+                                "artist": a or pl_name,
+                                "duration": 0,
+                                "durationText": "",
+                                "cover": pl_cover,
+                            })
+        except Exception:
+            continue
+        if tracks:
+            break
+
+    # 2. Try SoundCloud hydration JSON
+    if not tracks and "soundcloud.com" in url.lower():
+        sc_match = re.search(r"window\.__sc_hydration\s*=\s*(\[.*?\]);", html, re.DOTALL)
+        if sc_match:
+            try:
+                hyd = json.loads(sc_match.group(1))
+                for entry in hyd:
+                    if isinstance(entry, dict) and entry.get("hydratable") in ("playlist", "sound"):
+                        d = entry.get("data") or {}
+                        pl_name = d.get("title") or pl_name
+                        pl_cover = (d.get("artwork_url") or pl_cover or "").replace("-large.", "-t500x500.")
+                        for idx, tr in enumerate((d.get("tracks") or [])[:100]):
+                            if not isinstance(tr, dict):
+                                continue
+                            t = (tr.get("title") or "").strip()
+                            a = ((tr.get("user") or {}).get("username") or "").strip()
+                            if t:
+                                dur = int(tr.get("duration") or 0) // 1000
+                                mins, secs = divmod(dur, 60)
+                                tracks.append({
+                                    "id": f"sc_{tr.get('id') or idx}",
+                                    "source": "itunes_pending",
+                                    "title": t,
+                                    "artist": a or "SoundCloud",
+                                    "duration": dur,
+                                    "durationText": f"{mins}:{secs:02d}" if dur > 0 else "",
+                                    "cover": (tr.get("artwork_url") or pl_cover or "").replace("-large.", "-t500x500."),
+                                })
+            except Exception:
+                pass
+
+    return {"found": bool(tracks), "title": pl_name, "cover": pl_cover, "tracks": tracks, "platform": "Web"}
+
+
+def html_unescape(s: str) -> str:
+    import html as _html
+    return _html.unescape(s or "")
+
+
+def import_text_playlist(text: str, name: str = "") -> dict:
+    tracks = []
+    lines = (text or "").splitlines()
+    for idx, raw in enumerate(lines):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("#EXTM3U") or line.startswith("#EXT-X-"):
+            continue
+        if line.startswith("#EXTINF:"):
+            parts = line.split(",", 1)
+            line = parts[1].strip() if len(parts) > 1 else ""
+            if not line:
+                continue
+        elif line.startswith("#") or re.match(r"^(https?://|[a-zA-Z]:\\|/)", line):
+            continue
+
+        # Strip leading numbering like "1. ", "01) ", "- "
+        line = re.sub(r"^\s*(?:\d+[\.\)\-:]\s*|[-•*]\s+)", "", line).strip()
+        if not line:
+            continue
+
+        title, artist = line, ""
+        # CSV format: "Title","Artist" or Title,Artist
+        if "," in line and " - " not in line and " – " not in line:
+            cols = [c.strip().strip('"').strip("'") for c in line.split(",")]
+            if len(cols) >= 2 and cols[0].lower() not in ("title", "track", "song", "name"):
+                title, artist = cols[0], cols[1]
+            elif cols[0].lower() in ("title", "track", "song", "name"):
+                continue
+        else:
+            for sep in (" - ", " – ", " — ", " | "):
+                if sep in line:
+                    p1, p2 = line.split(sep, 1)
+                    artist, title = p1.strip(), p2.strip()
+                    break
+
+        if title:
+            tracks.append({
+                "id": f"txt_{idx}_{abs(hash((title, artist))) % 1000000}",
+                "source": "itunes_pending",
+                "title": title[:160],
+                "artist": (artist or "Imported")[:120],
+                "duration": 0,
+                "durationText": "",
+                "cover": "",
+            })
+        if len(tracks) >= 100:
+            break
+
+    return {
+        "found": bool(tracks),
+        "title": (name or "").strip() or "Imported Playlist",
+        "cover": "",
+        "tracks": tracks,
+        "platform": "Text",
+    }
+
+
+def import_any_playlist(url: str = "", text: str = "", name: str = "") -> dict:
+    url = (url or "").strip()
+    text = (text or "").strip()
+    custom_name = (name or "").strip()
+
+    if text:
+        return import_text_playlist(text, custom_name)
+    if not url:
+        return {"found": False, "error": "Please provide a playlist URL or paste a tracklist"}
+
+    low = url.lower()
+    if "spotify.com" in low:
+        res = import_spotify_playlist(url)
+    elif "youtube.com" in low or "youtu.be" in low:
+        res = import_youtube_playlist(url)
+    else:
+        res = import_generic_url_playlist(url)
+
+    if res.get("found") and custom_name:
+        res["title"] = custom_name
+    return res
 
 
 def search_lyrics(track: str, artist: str = "") -> dict:
@@ -922,6 +1277,18 @@ class AuraHandler(http.server.SimpleHTTPRequestHandler):
                 webbrowser.open(info.get("downloadUrl") or "https://github.com/unknownhana/haefm/releases/latest/download/haeFM-Windows.exe")
                 return self.send_json({"ok": True})
             return self.send_json({"ok": False})
+        if parsed.path == "/api/import-playlist":
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length).decode("utf-8", errors="replace")) if length else {}
+                res = import_any_playlist(
+                    url=str(body.get("url") or ""),
+                    text=str(body.get("text") or ""),
+                    name=str(body.get("name") or ""),
+                )
+                return self.send_json(res)
+            except Exception as e:
+                return self.send_json({"found": False, "error": str(e)})
         if parsed.path == "/api/discord":
             try:
                 length = int(self.headers.get("Content-Length") or 0)
@@ -984,14 +1351,36 @@ class AuraHandler(http.server.SimpleHTTPRequestHandler):
 
         if parsed.path == "/api/resolve":
             q = (qs.get("q") or [""])[0].strip()
+            exclude_raw = (qs.get("exclude") or [""])[0].strip()
+            exclude_ids = {x.strip() for x in exclude_raw.split(",") if x.strip()}
             if not q:
                 return self.send_json({"found": False})
             try:
-                hits = search_youtube(f"{q} official audio", limit=3, filter_compilations=True)
-                if not hits:
-                    hits = search_youtube(q, limit=3, filter_compilations=False)
-                if hits:
-                    return self.send_json({"found": True, "track": hits[0]})
+                hits = search_youtube(f"{q} official audio", limit=6, filter_compilations=True)
+                best = pick_embeddable_youtube(hits, exclude_ids)
+                if not best:
+                    hits_lyrics = search_youtube(f"{q} lyrics", limit=6, filter_compilations=True)
+                    best = pick_embeddable_youtube(hits_lyrics, exclude_ids)
+                if not best:
+                    hits_any = search_youtube(q, limit=6, filter_compilations=False)
+                    best = pick_embeddable_youtube(hits_any, exclude_ids) or (hits_any[0] if hits_any else None)
+                if best:
+                    return self.send_json({"found": True, "track": best})
+            except Exception:
+                pass
+            return self.send_json({"found": False})
+
+        if parsed.path == "/api/yt-fallback":
+            title = (qs.get("title") or [""])[0].strip()
+            artist = (qs.get("artist") or [""])[0].strip()
+            exclude_raw = (qs.get("exclude") or [""])[0].strip()
+            exclude_ids = {x.strip() for x in exclude_raw.split(",") if x.strip()}
+            if not title:
+                return self.send_json({"found": False})
+            try:
+                best = find_embeddable_youtube_fallback(title, artist, exclude_ids)
+                if best:
+                    return self.send_json({"found": True, "track": best})
             except Exception:
                 pass
             return self.send_json({"found": False})

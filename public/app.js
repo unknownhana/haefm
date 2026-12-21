@@ -265,6 +265,72 @@
   }
 
   // ================= YOUTUBE IFRAME INIT =================
+  const failedYtIdsByTrack = new Map();
+  let ytFallbackInFlight = false;
+  let consecutiveYtFailures = 0;
+
+  async function handleYouTubePlaybackError(errCode) {
+    if (!currentTrack || currentTrack.source !== "youtube") return;
+    if (ytFallbackInFlight) return;
+
+    const track = currentTrack;
+    const trackKey = track.id || `${track.title}::${track.artist}`;
+    let failedSet = failedYtIdsByTrack.get(trackKey);
+    if (!failedSet) {
+      failedSet = new Set();
+      failedYtIdsByTrack.set(trackKey, failedSet);
+    }
+    if (track.videoId) failedSet.add(track.videoId);
+
+    // Try up to 2 embeddable fallback versions of the SAME song before skipping
+    if (failedSet.size <= 2) {
+      ytFallbackInFlight = true;
+      window.showToast("Video này bị chặn nhúng, đang tìm bản phát thay thế...");
+      try {
+        const params = new URLSearchParams({
+          title: track.title || "",
+          artist: track.artist || "",
+          exclude: Array.from(failedSet).join(","),
+        });
+        const res = await fetch(`/api/yt-fallback?${params.toString()}`);
+        const data = await res.json();
+        ytFallbackInFlight = false;
+
+        // Abort if user switched to another song while resolving
+        if (!currentTrack || currentTrack.id !== track.id) return;
+
+        if (data.found && data.track && data.track.videoId && !failedSet.has(data.track.videoId)) {
+          track.videoId = data.track.videoId;
+          // Persist replacement videoId in queue so replay works seamlessly
+          const qItem = queue.find((q) => q.id === track.id);
+          if (qItem) qItem.videoId = data.track.videoId;
+
+          if (ytReady && ytPlayer) {
+            ytPlayer.loadVideoById(track.videoId);
+            if (muted) ytPlayer.mute();
+            else ytPlayer.unMute();
+            ytPlayer.playVideo();
+            setTimeout(applyPlaybackSpeedAndFx, 300);
+            setPlayingUI(true, false);
+          }
+          return;
+        }
+      } catch (_) {
+        ytFallbackInFlight = false;
+      }
+    }
+
+    consecutiveYtFailures += 1;
+    if (consecutiveYtFailures >= 3 || queue.length <= 1) {
+      window.showToast("Video YouTube này bị chặn nhúng và không tìm thấy bản thay thế.");
+      setPlayingUI(false, false);
+      return;
+    }
+
+    window.showToast("Video này bị chặn nhúng, tự chuyển bài tiếp theo...");
+    playNext();
+  }
+
   function initYouTubePlayer() {
     if (ytPlayer || !window.YT || !window.YT.Player) return;
     ytPlayer = new window.YT.Player("yt-player", {
@@ -276,6 +342,7 @@
         modestbranding: 1,
         playsinline: 1,
         rel: 0,
+        origin: window.location.origin,
       },
       events: {
         onReady: () => {
@@ -290,6 +357,7 @@
         onStateChange: (e) => {
           if (!currentTrack || currentTrack.source !== "youtube") return;
           if (e.data === window.YT.PlayerState.PLAYING) {
+            consecutiveYtFailures = 0;
             setPlayingUI(true, false);
             // Save GPU when MV box is hidden by requesting minimal video resolution (audio quality stays intact)
             const stage = document.getElementById("yt-stage-wrapper");
@@ -302,9 +370,8 @@
             handleTrackEnded();
           }
         },
-        onError: () => {
-          window.showToast("Video YouTube này bị chặn nhúng, tự chuyển bài tiếp theo...");
-          playNext();
+        onError: (e) => {
+          handleYouTubePlaybackError(e?.data);
         },
       },
     });
@@ -446,6 +513,8 @@
     }
 
     currentTrack = track;
+    ytFallbackInFlight = false;
+    if (updateQueueFromList !== false) consecutiveYtFailures = 0;
     crossfadeTriggeredForId = null;
     recordTrackPlay(track);
     updateNowPlayingUI(track);
@@ -2037,31 +2106,124 @@
       handleLocalFiles(e.dataTransfer.files);
     });
 
-    // Import public Spotify Playlist URL
-    document.getElementById("btn-import-spotify")?.addEventListener("click", async () => {
-      const url = prompt("Paste a public Spotify Playlist URL (https://open.spotify.com/playlist/...):");
-      if (!url || !url.trim()) return;
-      window.showToast?.("Importing Spotify playlist...");
+    // Universal Import Playlist Modal (Spotify, YouTube, SoundCloud, Apple Music, Text/M3U/CSV)
+    const importModal = document.getElementById("import-playlist-modal");
+    const importUrlInput = document.getElementById("import-url-input");
+    const importUrlName = document.getElementById("import-url-name");
+    const importTextName = document.getElementById("import-text-name");
+    const importTextArea = document.getElementById("import-text-area");
+    const importFileInput = document.getElementById("import-file-input");
+    const importSubmitBtn = document.getElementById("btn-import-submit");
+    let activeImportTab = "url";
+
+    function openImportModal() {
+      if (!importModal) return;
+      importModal.classList.remove("hidden");
+      if (activeImportTab === "url") importUrlInput?.focus();
+      else importTextArea?.focus();
+      window.lucide?.createIcons();
+    }
+
+    function closeImportModal() {
+      importModal?.classList.add("hidden");
+    }
+
+    document.getElementById("btn-import-spotify")?.addEventListener("click", openImportModal);
+    document.getElementById("btn-nav-import")?.addEventListener("click", openImportModal);
+    document.getElementById("btn-import-close")?.addEventListener("click", closeImportModal);
+    document.getElementById("btn-import-cancel")?.addEventListener("click", closeImportModal);
+    importModal?.addEventListener("click", (e) => {
+      if (e.target === importModal) closeImportModal();
+    });
+
+    document.querySelectorAll("[data-import-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeImportTab = btn.dataset.importTab || "url";
+        document.querySelectorAll("[data-import-tab]").forEach((b) =>
+          b.classList.toggle("active", b === btn)
+        );
+        document.getElementById("import-pane-url")?.classList.toggle("hidden", activeImportTab !== "url");
+        document.getElementById("import-pane-text")?.classList.toggle("hidden", activeImportTab !== "text");
+      });
+    });
+
+    importFileInput?.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (importTextArea) importTextArea.value = String(reader.result || "");
+        if (importTextName && !importTextName.value.trim()) {
+          importTextName.value = file.name.replace(/\.[^.]+$/, "");
+        }
+      };
+      reader.readAsText(file, "utf-8");
+      e.target.value = "";
+    });
+
+    importSubmitBtn?.addEventListener("click", async () => {
+      const isVi = (localStorage.getItem("haefm_lang") || "en") === "vi";
+      const payload =
+        activeImportTab === "url"
+          ? { url: (importUrlInput?.value || "").trim(), name: (importUrlName?.value || "").trim() }
+          : { text: (importTextArea?.value || "").trim(), name: (importTextName?.value || "").trim() };
+
+      if (activeImportTab === "url" && !payload.url) {
+        window.showToast?.(isVi ? "Vui lòng dán link playlist!" : "Please paste a playlist URL!");
+        return;
+      }
+      if (activeImportTab === "text" && !payload.text) {
+        window.showToast?.(isVi ? "Vui lòng dán danh sách bài hát!" : "Please paste a tracklist!");
+        return;
+      }
+
+      const prevHtml = importSubmitBtn.innerHTML;
+      importSubmitBtn.disabled = true;
+      importSubmitBtn.textContent = isVi ? "Đang nhập..." : "Importing...";
+
       try {
-        const res = await fetch(`/api/import-spotify?url=${encodeURIComponent(url.trim())}`);
+        const res = await fetch("/api/import-playlist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
         const data = await res.json();
         if (!data.found || !data.tracks?.length) {
-          window.showToast?.("Could not read Spotify playlist. Make sure it's a public playlist URL!");
+          window.showToast?.(
+            data.error ||
+              (isVi
+                ? "Không đọc được playlist. Hãy chắc chắn playlist đang ở chế độ Công khai (Public)!"
+                : "Could not read playlist. Make sure it's a public playlist URL!")
+          );
           return;
         }
         const newPl = {
-          id: `pl_sp_${Date.now()}`,
-          name: data.title || "Spotify Import",
+          id: `pl_imp_${Date.now()}`,
+          name: data.title || "Imported Playlist",
           tracks: data.tracks,
         };
         playlists.unshift(newPl);
         saveJSON(PLAYLISTS_KEY, playlists);
         renderSidebarPlaylists();
+        closeImportModal();
+        if (importUrlInput) importUrlInput.value = "";
+        if (importUrlName) importUrlName.value = "";
+        if (importTextArea) importTextArea.value = "";
+        if (importTextName) importTextName.value = "";
         openPlaylistView(newPl.id);
-        preResolveTopTracks(newPl.tracks, 6);
-        window.showToast?.(`Imported "${newPl.name}" (${newPl.tracks.length} tracks) ✓`);
+        const pendingTracks = newPl.tracks.filter((t) => t.source === "itunes_pending");
+        if (pendingTracks.length) preResolveTopTracks(pendingTracks, 6);
+        window.showToast?.(
+          isVi
+            ? `Đã nhập "${newPl.name}" (${newPl.tracks.length} bài) ✓`
+            : `Imported "${newPl.name}" (${newPl.tracks.length} tracks) ✓`
+        );
       } catch {
-        window.showToast?.("Failed to import Spotify playlist.");
+        window.showToast?.(isVi ? "Nhập playlist thất bại." : "Failed to import playlist.");
+      } finally {
+        importSubmitBtn.disabled = false;
+        importSubmitBtn.innerHTML = prevHtml;
+        window.lucide?.createIcons();
       }
     });
 

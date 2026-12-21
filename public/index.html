@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
   <title>haeFM — Your Personal Music Space</title>
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#07090f" />
@@ -22,7 +23,7 @@
     rel="stylesheet"
   />
   <script src="https://unpkg.com/lucide@latest"></script>
-  <link rel="stylesheet" href="/style.css?v=22" />
+  <link rel="stylesheet" href="/style.css?v=23" />
 </head>
 <body>
   <!-- ================= MULTI-LAYER CUSTOMIZABLE BACKGROUND ================= -->
@@ -99,6 +100,10 @@
           <i data-lucide="settings"></i>
           <span data-i18n="nav_settings">Settings</span>
         </button>
+        <button class="nav-item" id="btn-nav-import">
+          <i data-lucide="list-plus"></i>
+          <span data-i18n="nav_import_playlist">Import Playlist</span>
+        </button>
         <button class="nav-item" id="btn-download-app">
           <i data-lucide="download"></i>
           <span data-i18n="nav_download_app">Download App</span>
@@ -111,7 +116,7 @@
       <div class="playlist-header">
         <span data-i18n="playlists_heading">YOUR PLAYLISTS</span>
         <div style="display:flex;gap:4px">
-          <button id="btn-import-spotify" class="icon-btn-sm" title="Import Spotify Playlist">
+          <button id="btn-import-spotify" class="icon-btn-sm" title="Import Playlist (Spotify, YouTube, SoundCloud...)">
             <i data-lucide="download-cloud"></i>
           </button>
           <button id="btn-new-playlist" class="icon-btn-sm" title="New Playlist">
@@ -1082,6 +1087,60 @@
     </div>
   </div>
 
+  <!-- ================= IMPORT PLAYLIST MODAL ================= -->
+  <div id="import-playlist-modal" class="modal hidden">
+    <div class="modal-card glass-panel" style="max-width:500px;width:92vw">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+        <h3 style="margin:0;display:flex;align-items:center;gap:8px">
+          <i data-lucide="list-plus"></i>
+          <span data-i18n="import_modal_title">Import Playlist</span>
+        </h3>
+        <button id="btn-import-close" class="icon-btn-sm"><i data-lucide="x"></i></button>
+      </div>
+      <p class="settings-desc" data-i18n="import_modal_desc">
+        Import playlists from Spotify, YouTube, YouTube Music, SoundCloud, Apple Music, or paste a tracklist from any app.
+      </p>
+
+      <div class="region-switch" style="margin:12px 0">
+        <button class="region-btn active" data-import-tab="url" data-i18n="import_tab_url">From Link</button>
+        <button class="region-btn" data-import-tab="text" data-i18n="import_tab_text">Paste Tracklist / File</button>
+      </div>
+
+      <div id="import-pane-url">
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">
+          <span class="badge-pill">Spotify</span>
+          <span class="badge-pill">YouTube</span>
+          <span class="badge-pill">YouTube Music</span>
+          <span class="badge-pill">SoundCloud</span>
+          <span class="badge-pill">Apple Music</span>
+        </div>
+        <input id="import-url-input" type="url" class="studio-input" placeholder="https://open.spotify.com/playlist/... or https://youtube.com/playlist?list=..." />
+        <input id="import-url-name" type="text" class="studio-input" style="margin-top:8px" placeholder="Custom playlist name (optional)" data-i18n-placeholder="import_name_placeholder" />
+      </div>
+
+      <div id="import-pane-text" class="hidden">
+        <input id="import-text-name" type="text" class="studio-input" placeholder="Playlist name (e.g. My Chill Mix)" data-i18n-placeholder="import_name_placeholder" />
+        <textarea id="import-text-area" class="studio-input" rows="6" style="margin-top:8px;resize:vertical;font-family:inherit;line-height:1.45" placeholder="Paste songs (1 per line), e.g.:&#10;Sơn Tùng M-TP - Chúng Ta Của Tương Lai&#10;Wren Evans - Từng Quen&#10;The Weeknd - Blinding Lights"></textarea>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:8px">
+          <label class="pill-btn" style="cursor:pointer;font-size:0.82rem;padding:6px 12px">
+            <i data-lucide="file-up"></i>
+            <span data-i18n="import_upload_file">Load .txt / .m3u / .csv</span>
+            <input id="import-file-input" type="file" accept=".txt,.m3u,.m3u8,.csv" hidden />
+          </label>
+          <span class="settings-desc" style="margin:0;font-size:0.78rem" data-i18n="import_text_hint">Up to 100 tracks per import</span>
+        </div>
+      </div>
+
+      <div class="modal-actions" style="margin-top:14px">
+        <button id="btn-import-cancel" class="pill-btn" data-i18n="close">Close</button>
+        <button id="btn-import-submit" class="pill-btn accent-btn">
+          <i data-lucide="download-cloud"></i>
+          <span data-i18n="import_submit_btn">Import Playlist</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- ================= PLAYLIST MODAL ================= -->
   <div id="playlist-modal" class="modal hidden">
     <div class="modal-card glass-panel">
@@ -1115,11 +1174,11 @@
   <script src="https://www.youtube.com/iframe_api"></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/i18n.js?v=23"></script>
+  <script src="/i18n.js?v=24"></script>
   <script src="/effects.js?v=11"></script>
   <script src="/visualizer.js?v=22"></script>
   <script src="/studio.js?v=22"></script>
   <script src="/auth.js?v=10"></script>
-  <script src="/app.js?v=27"></script>
+  <script src="/app.js?v=29"></script>
 </body>
 </html>
