@@ -2106,18 +2106,32 @@
       handleLocalFiles(e.dataTransfer.files);
     });
 
-    // Universal Import Playlist Modal (Spotify, YouTube, SoundCloud, Apple Music, Text/M3U/CSV)
+    // Universal Import Playlist / Single Track Modal (Spotify, YouTube, SoundCloud, Apple Music, Text/M3U/CSV)
     const importModal = document.getElementById("import-playlist-modal");
     const importUrlInput = document.getElementById("import-url-input");
-    const importUrlName = document.getElementById("import-url-name");
-    const importTextName = document.getElementById("import-text-name");
     const importTextArea = document.getElementById("import-text-area");
     const importFileInput = document.getElementById("import-file-input");
+    const importDestNewName = document.getElementById("import-dest-new-name");
+    const importDestSelect = document.getElementById("import-dest-select");
     const importSubmitBtn = document.getElementById("btn-import-submit");
     let activeImportTab = "url";
+    let activeImportDest = "new";
+
+    function refreshImportPlaylistSelect() {
+      if (!importDestSelect) return;
+      const isVi = (localStorage.getItem("haefm_lang") || "en") === "vi";
+      if (!playlists.length) {
+        importDestSelect.innerHTML = `<option value="">${isVi ? "(Chưa có playlist nào)" : "(No playlists yet)"}</option>`;
+        return;
+      }
+      importDestSelect.innerHTML = playlists
+        .map((p) => `<option value="${escHtml(p.id)}">${escHtml(p.name)} (${p.tracks.length})</option>`)
+        .join("");
+    }
 
     function openImportModal() {
       if (!importModal) return;
+      refreshImportPlaylistSelect();
       importModal.classList.remove("hidden");
       if (activeImportTab === "url") importUrlInput?.focus();
       else importTextArea?.focus();
@@ -2129,7 +2143,7 @@
     }
 
     document.getElementById("btn-import-spotify")?.addEventListener("click", openImportModal);
-    document.getElementById("btn-nav-import")?.addEventListener("click", openImportModal);
+    document.getElementById("btn-local-import")?.addEventListener("click", openImportModal);
     document.getElementById("btn-import-close")?.addEventListener("click", closeImportModal);
     document.getElementById("btn-import-cancel")?.addEventListener("click", closeImportModal);
     importModal?.addEventListener("click", (e) => {
@@ -2147,14 +2161,26 @@
       });
     });
 
+    document.querySelectorAll("[data-import-dest]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeImportDest = btn.dataset.importDest || "new";
+        document.querySelectorAll("[data-import-dest]").forEach((b) =>
+          b.classList.toggle("active", b === btn)
+        );
+        importDestNewName?.classList.toggle("hidden", activeImportDest !== "new");
+        importDestSelect?.classList.toggle("hidden", activeImportDest !== "existing");
+        if (activeImportDest === "existing") refreshImportPlaylistSelect();
+      });
+    });
+
     importFileInput?.addEventListener("change", (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
         if (importTextArea) importTextArea.value = String(reader.result || "");
-        if (importTextName && !importTextName.value.trim()) {
-          importTextName.value = file.name.replace(/\.[^.]+$/, "");
+        if (importDestNewName && !importDestNewName.value.trim()) {
+          importDestNewName.value = file.name.replace(/\.[^.]+$/, "");
         }
       };
       reader.readAsText(file, "utf-8");
@@ -2163,17 +2189,22 @@
 
     importSubmitBtn?.addEventListener("click", async () => {
       const isVi = (localStorage.getItem("haefm_lang") || "en") === "vi";
+      const customName = (importDestNewName?.value || "").trim();
       const payload =
         activeImportTab === "url"
-          ? { url: (importUrlInput?.value || "").trim(), name: (importUrlName?.value || "").trim() }
-          : { text: (importTextArea?.value || "").trim(), name: (importTextName?.value || "").trim() };
+          ? { url: (importUrlInput?.value || "").trim(), name: customName }
+          : { text: (importTextArea?.value || "").trim(), name: customName };
 
       if (activeImportTab === "url" && !payload.url) {
-        window.showToast?.(isVi ? "Vui lòng dán link playlist!" : "Please paste a playlist URL!");
+        window.showToast?.(isVi ? "Vui lòng dán link playlist hoặc bài hát!" : "Please paste a playlist or track URL!");
         return;
       }
       if (activeImportTab === "text" && !payload.text) {
         window.showToast?.(isVi ? "Vui lòng dán danh sách bài hát!" : "Please paste a tracklist!");
+        return;
+      }
+      if (activeImportDest === "existing" && (!playlists.length || !importDestSelect?.value)) {
+        window.showToast?.(isVi ? "Chưa có playlist nào để thêm vào. Hãy chọn Tạo Playlist mới!" : "No existing playlist selected. Choose Create New Playlist!");
         return;
       }
 
@@ -2192,34 +2223,57 @@
           window.showToast?.(
             data.error ||
               (isVi
-                ? "Không đọc được playlist. Hãy chắc chắn playlist đang ở chế độ Công khai (Public)!"
-                : "Could not read playlist. Make sure it's a public playlist URL!")
+                ? "Không đọc được link này. Hãy chắc chắn link đang ở chế độ Công khai (Public)!"
+                : "Could not read URL. Make sure it's a public playlist or track!")
           );
           return;
         }
-        const newPl = {
-          id: `pl_imp_${Date.now()}`,
-          name: data.title || "Imported Playlist",
-          tracks: data.tracks,
-        };
-        playlists.unshift(newPl);
+
+        let targetPl = null;
+        let addedCount = data.tracks.length;
+
+        if (activeImportDest === "existing") {
+          targetPl = playlists.find((p) => p.id === importDestSelect.value);
+          if (targetPl) {
+            const existingKeys = new Set(
+              targetPl.tracks.map((t) => `${(t.title || "").toLowerCase()}::${(t.artist || "").toLowerCase()}`)
+            );
+            const fresh = data.tracks.filter((t) => {
+              const k = `${(t.title || "").toLowerCase()}::${(t.artist || "").toLowerCase()}`;
+              if (existingKeys.has(k)) return false;
+              existingKeys.add(k);
+              return true;
+            });
+            targetPl.tracks.push(...fresh);
+            addedCount = fresh.length;
+          }
+        }
+
+        if (!targetPl) {
+          targetPl = {
+            id: `pl_imp_${Date.now()}`,
+            name: customName || data.title || "Imported Playlist",
+            tracks: data.tracks,
+          };
+          playlists.unshift(targetPl);
+        }
+
         saveJSON(PLAYLISTS_KEY, playlists);
         renderSidebarPlaylists();
         closeImportModal();
         if (importUrlInput) importUrlInput.value = "";
-        if (importUrlName) importUrlName.value = "";
         if (importTextArea) importTextArea.value = "";
-        if (importTextName) importTextName.value = "";
-        openPlaylistView(newPl.id);
-        const pendingTracks = newPl.tracks.filter((t) => t.source === "itunes_pending");
+        if (importDestNewName) importDestNewName.value = "";
+        openPlaylistView(targetPl.id);
+        const pendingTracks = data.tracks.filter((t) => t.source === "itunes_pending");
         if (pendingTracks.length) preResolveTopTracks(pendingTracks, 6);
         window.showToast?.(
-          isVi
-            ? `Đã nhập "${newPl.name}" (${newPl.tracks.length} bài) ✓`
-            : `Imported "${newPl.name}" (${newPl.tracks.length} tracks) ✓`
+          activeImportDest === "existing"
+            ? (isVi ? `Đã thêm ${addedCount} bài vào "${targetPl.name}" ✓` : `Added ${addedCount} tracks to "${targetPl.name}" ✓`)
+            : (isVi ? `Đã tạo "${targetPl.name}" (${addedCount} bài) ✓` : `Created "${targetPl.name}" (${addedCount} tracks) ✓`)
         );
       } catch {
-        window.showToast?.(isVi ? "Nhập playlist thất bại." : "Failed to import playlist.");
+        window.showToast?.(isVi ? "Nhập thất bại." : "Failed to import.");
       } finally {
         importSubmitBtn.disabled = false;
         importSubmitBtn.innerHTML = prevHtml;

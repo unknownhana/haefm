@@ -100,10 +100,6 @@
           <i data-lucide="settings"></i>
           <span data-i18n="nav_settings">Settings</span>
         </button>
-        <button class="nav-item" id="btn-nav-import">
-          <i data-lucide="list-plus"></i>
-          <span data-i18n="nav_import_playlist">Import Playlist</span>
-        </button>
         <button class="nav-item" id="btn-download-app">
           <i data-lucide="download"></i>
           <span data-i18n="nav_download_app">Download App</span>
@@ -304,10 +300,16 @@
         <section id="view-local" class="view">
           <div class="section-header">
             <h2 data-i18n="local_heading">My Cloud Music (Off-Screen &amp; Real FFT)</h2>
-            <label for="local-file-input" class="pill-btn accent-btn cursor-pointer">
-              <i data-lucide="upload"></i>
-              <span data-i18n="add_music_files">Upload MP3</span>
-            </label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button id="btn-local-import" class="pill-btn">
+                <i data-lucide="list-plus"></i>
+                <span data-i18n="nav_import_playlist">Import Playlist / Track</span>
+              </button>
+              <label for="local-file-input" class="pill-btn accent-btn cursor-pointer">
+                <i data-lucide="upload"></i>
+                <span data-i18n="add_music_files">Upload MP3</span>
+              </label>
+            </div>
             <input id="local-file-input" type="file" accept="audio/*" multiple hidden />
           </div>
 
@@ -1114,13 +1116,11 @@
           <span class="badge-pill">SoundCloud</span>
           <span class="badge-pill">Apple Music</span>
         </div>
-        <input id="import-url-input" type="url" class="studio-input" placeholder="https://open.spotify.com/playlist/... or https://youtube.com/playlist?list=..." />
-        <input id="import-url-name" type="text" class="studio-input" style="margin-top:8px" placeholder="Custom playlist name (optional)" data-i18n-placeholder="import_name_placeholder" />
+        <input id="import-url-input" type="url" class="studio-input" placeholder="Paste playlist or single track URL (Spotify, YouTube, SoundCloud...)" />
       </div>
 
       <div id="import-pane-text" class="hidden">
-        <input id="import-text-name" type="text" class="studio-input" placeholder="Playlist name (e.g. My Chill Mix)" data-i18n-placeholder="import_name_placeholder" />
-        <textarea id="import-text-area" class="studio-input" rows="6" style="margin-top:8px;resize:vertical;font-family:inherit;line-height:1.45" placeholder="Paste songs (1 per line), e.g.:&#10;Sơn Tùng M-TP - Chúng Ta Của Tương Lai&#10;Wren Evans - Từng Quen&#10;The Weeknd - Blinding Lights"></textarea>
+        <textarea id="import-text-area" class="studio-input" rows="5" style="resize:vertical;font-family:inherit;line-height:1.45" placeholder="Paste songs (1 per line), e.g.:&#10;Sơn Tùng M-TP - Chúng Ta Của Tương Lai&#10;Wren Evans - Từng Quen&#10;The Weeknd - Blinding Lights"></textarea>
         <div style="display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:8px">
           <label class="pill-btn" style="cursor:pointer;font-size:0.82rem;padding:6px 12px">
             <i data-lucide="file-up"></i>
@@ -1129,6 +1129,15 @@
           </label>
           <span class="settings-desc" style="margin:0;font-size:0.78rem" data-i18n="import_text_hint">Up to 100 tracks per import</span>
         </div>
+      </div>
+
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border-glass)">
+        <div class="region-switch" style="margin-bottom:8px">
+          <button class="region-btn active" data-import-dest="new" data-i18n="import_dest_new">Create New Playlist</button>
+          <button class="region-btn" data-import-dest="existing" data-i18n="import_dest_existing">Add to Existing Playlist</button>
+        </div>
+        <input id="import-dest-new-name" type="text" class="studio-input" placeholder="New playlist name (optional)" data-i18n-placeholder="import_name_placeholder" />
+        <select id="import-dest-select" class="studio-input hidden"></select>
       </div>
 
       <div class="modal-actions" style="margin-top:14px">
@@ -1174,11 +1183,11 @@
   <script src="https://www.youtube.com/iframe_api"></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="/i18n.js?v=24"></script>
+  <script src="/i18n.js?v=25"></script>
   <script src="/effects.js?v=11"></script>
   <script src="/visualizer.js?v=22"></script>
   <script src="/studio.js?v=22"></script>
   <script src="/auth.js?v=10"></script>
-  <script src="/app.js?v=29"></script>
+  <script src="/app.js?v=30"></script>
 </body>
 </html>

@@ -719,16 +719,16 @@ def fetch_radio_stations(tag: str = "vn", query: str = "", limit: int = 30) -> l
 
 
 def import_spotify_playlist(url: str) -> dict:
-    m = re.search(r"spotify\.com/(?:embed/)?(playlist|album)/([a-zA-Z0-9]+)", url or "")
+    m = re.search(r"spotify\.com/(?:intl-[a-z]{2}/)?(?:embed/)?(playlist|album|track)/([a-zA-Z0-9]+)", url or "")
     if not m:
-        return {"found": False, "error": "Invalid Spotify playlist or album URL"}
+        return {"found": False, "error": "Invalid Spotify playlist, album, or track URL"}
     kind, pid = m.group(1), m.group(2)
     embed_url = f"https://open.spotify.com/embed/{kind}/{pid}"
     html = http_get_text(embed_url, timeout=12)
 
     next_match = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html, re.DOTALL)
     if not next_match:
-        return {"found": False, "error": "Could not read public Spotify playlist data"}
+        return {"found": False, "error": "Could not read public Spotify data"}
 
     payload = json.loads(next_match.group(1))
     entity = (
@@ -738,11 +738,30 @@ def import_spotify_playlist(url: str) -> dict:
         .get("data", {})
         .get("entity", {})
     )
-    pl_name = entity.get("name") or entity.get("title") or "Spotify Playlist"
-    cover_sources = (entity.get("coverArt") or {}).get("sources") or []
+    pl_name = entity.get("name") or entity.get("title") or "Spotify Import"
+    cover_sources = (
+        (entity.get("coverArt") or {}).get("sources")
+        or (entity.get("visualIdentity") or {}).get("image")
+        or []
+    )
     pl_cover = cover_sources[0].get("url", "") if cover_sources else ""
-    track_list = entity.get("trackList") or []
 
+    if kind == "track":
+        artists = ", ".join(a.get("name", "") for a in (entity.get("artists") or []) if isinstance(a, dict)).strip()
+        dur = int(entity.get("duration") or 0) // 1000
+        mins, secs = divmod(dur, 60)
+        track = {
+            "id": f"sp_tr_{pid}",
+            "source": "itunes_pending",
+            "title": pl_name,
+            "artist": artists or (entity.get("subtitle") or "Spotify Track"),
+            "duration": dur,
+            "durationText": f"{mins}:{secs:02d}" if dur > 0 else "",
+            "cover": pl_cover,
+        }
+        return {"found": True, "title": pl_name, "cover": pl_cover, "tracks": [track], "platform": "Spotify"}
+
+    track_list = entity.get("trackList") or []
     tracks = []
     for idx, item in enumerate(track_list[:100]):
         title = (item.get("title") or "").strip()
@@ -763,6 +782,198 @@ def import_spotify_playlist(url: str) -> dict:
         })
 
     return {"found": bool(tracks), "title": pl_name, "cover": pl_cover, "tracks": tracks, "platform": "Spotify"}
+
+
+def import_youtube_single(url: str) -> dict:
+    m = re.search(r"(?:[?&]v=|youtu\.be/|youtube\.com/shorts/)([a-zA-Z0-9_-]{11})", url or "")
+    if not m:
+        return {"found": False, "error": "Invalid YouTube video URL"}
+    vid = m.group(1)
+    title, artist = "YouTube Track", "YouTube"
+    try:
+        oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={vid}&format=json"
+        data = json.loads(http_get_text(oembed_url, timeout=8))
+        title = (data.get("title") or title).strip()
+        artist = (data.get("author_name") or artist).strip()
+    except Exception:
+        pass
+    cover = f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+    return {
+        "found": True,
+        "title": title,
+        "cover": cover,
+        "tracks": [{
+            "id": f"yt_{vid}",
+            "videoId": vid,
+            "source": "youtube",
+            "title": title,
+            "artist": artist,
+            "duration": 0,
+            "durationText": "",
+            "cover": cover,
+        }],
+        "platform": "YouTube",
+    }
+
+
+_SC_CLIENT_ID_CACHE = {"id": "", "ts": 0.0}
+
+
+def _get_soundcloud_client_id(html: str) -> str:
+    now = time.time()
+    if _SC_CLIENT_ID_CACHE["id"] and now - _SC_CLIENT_ID_CACHE["ts"] < 3600:
+        return _SC_CLIENT_ID_CACHE["id"]
+    js_urls = re.findall(r'https://a-v2\.sndcdn\.com/assets/[^"\']+\.js', html or "")
+    for js_url in reversed(js_urls[-6:]):
+        try:
+            js = http_get_text(js_url, timeout=8)
+            m = re.search(r'client_id["\']?\s*[:=]\s*["\']([a-zA-Z0-9]{20,40})["\']', js)
+            if m:
+                _SC_CLIENT_ID_CACHE["id"] = m.group(1)
+                _SC_CLIENT_ID_CACHE["ts"] = now
+                return m.group(1)
+        except Exception:
+            continue
+    return ""
+
+
+def import_soundcloud_url(url: str) -> dict:
+    html = http_get_text(url, timeout=12)
+    pl_name = "SoundCloud Import"
+    pl_cover = ""
+    tracks = []
+
+    sc_match = re.search(r"window\.__sc_hydration\s*=\s*(\[.*?\]);", html, re.DOTALL)
+    if sc_match:
+        try:
+            hyd = json.loads(sc_match.group(1))
+            for entry in hyd:
+                if not isinstance(entry, dict):
+                    continue
+                kind = entry.get("hydratable")
+                d = entry.get("data") or {}
+                if kind == "sound" and d.get("title"):
+                    t = (d.get("title") or "").strip()
+                    a = ((d.get("user") or {}).get("username") or "SoundCloud").strip()
+                    dur = int(d.get("duration") or 0) // 1000
+                    mins, secs = divmod(dur, 60)
+                    cov = (d.get("artwork_url") or (d.get("user") or {}).get("avatar_url") or "").replace("-large.", "-t500x500.")
+                    return {
+                        "found": True,
+                        "title": t,
+                        "cover": cov,
+                        "tracks": [{
+                            "id": f"sc_{d.get('id') or abs(hash(t)) % 1000000}",
+                            "source": "itunes_pending",
+                            "title": t,
+                            "artist": a,
+                            "duration": dur,
+                            "durationText": f"{mins}:{secs:02d}" if dur > 0 else "",
+                            "cover": cov,
+                        }],
+                        "platform": "SoundCloud",
+                    }
+                if kind == "playlist":
+                    pl_name = d.get("title") or pl_name
+                    pl_cover = (d.get("artwork_url") or pl_cover or "").replace("-large.", "-t500x500.")
+                    raw_tracks = (d.get("tracks") or [])[:100]
+                    by_id = {}
+                    missing_ids = []
+                    for tr in raw_tracks:
+                        if not isinstance(tr, dict):
+                            continue
+                        tid = tr.get("id")
+                        if tr.get("title"):
+                            by_id[tid] = tr
+                        elif tid:
+                            missing_ids.append(str(tid))
+
+                    # SoundCloud hydration only populates first ~5 tracks; fetch remaining stub IDs via api-v2
+                    if missing_ids:
+                        cid = _get_soundcloud_client_id(html)
+                        if cid:
+                            for i in range(0, len(missing_ids), 50):
+                                batch = ",".join(missing_ids[i:i + 50])
+                                try:
+                                    api_url = f"https://api-v2.soundcloud.com/tracks?ids={batch}&client_id={cid}"
+                                    resolved = json.loads(http_get_text(api_url, timeout=10))
+                                    if isinstance(resolved, list):
+                                        for rtr in resolved:
+                                            if isinstance(rtr, dict) and rtr.get("id") and rtr.get("title"):
+                                                by_id[rtr["id"]] = rtr
+                                except Exception:
+                                    continue
+
+                    for idx, tr in enumerate(raw_tracks):
+                        if not isinstance(tr, dict):
+                            continue
+                        full = by_id.get(tr.get("id")) or tr
+                        t = (full.get("title") or "").strip()
+                        if not t:
+                            continue
+                        a = ((full.get("user") or {}).get("username") or "SoundCloud").strip()
+                        dur = int(full.get("duration") or 0) // 1000
+                        mins, secs = divmod(dur, 60)
+                        cov = (full.get("artwork_url") or pl_cover or "").replace("-large.", "-t500x500.")
+                        tracks.append({
+                            "id": f"sc_{full.get('id') or idx}",
+                            "source": "itunes_pending",
+                            "title": t,
+                            "artist": a,
+                            "duration": dur,
+                            "durationText": f"{mins}:{secs:02d}" if dur > 0 else "",
+                            "cover": cov,
+                        })
+                    break
+        except Exception:
+            pass
+
+    # Fallback: parse SoundCloud <noscript> <article itemprop="track"> list if some tracks were still missing
+    if len(tracks) < 6:
+        noscript_tracks = []
+        for idx, art in enumerate(re.finditer(r'<article[^>]+itemprop=["\']track["\'][^>]*>(.*?)</article>', html, re.DOTALL | re.IGNORECASE)):
+            block = art.group(1)
+            tm = re.search(r'<a[^>]+itemprop=["\']url["\'][^>]*>(.*?)</a>', block, re.DOTALL | re.IGNORECASE)
+            am = re.search(r'by\s*<a[^>]*>(.*?)</a>', block, re.DOTALL | re.IGNORECASE)
+            if tm:
+                t = html_unescape(re.sub(r"<[^>]+>", "", tm.group(1))).strip()
+                a = html_unescape(re.sub(r"<[^>]+>", "", am.group(1))).strip() if am else "SoundCloud"
+                if t:
+                    noscript_tracks.append({
+                        "id": f"sc_ns_{idx}_{abs(hash((t, a))) % 1000000}",
+                        "source": "itunes_pending",
+                        "title": t,
+                        "artist": a or "SoundCloud",
+                        "duration": 0,
+                        "durationText": "",
+                        "cover": pl_cover,
+                    })
+        if len(noscript_tracks) > len(tracks):
+            tracks = noscript_tracks[:100]
+
+    # Final fallback: SoundCloud oEmbed for single tracks
+    if not tracks:
+        try:
+            oe = json.loads(http_get_text(f"https://soundcloud.com/oembed?format=json&url={urllib.parse.quote_plus(url)}", timeout=8))
+            t = (oe.get("title") or "").strip()
+            a = (oe.get("author_name") or "SoundCloud").strip()
+            cov = oe.get("thumbnail_url") or pl_cover
+            if t:
+                tracks = [{
+                    "id": f"sc_oe_{abs(hash(t)) % 1000000}",
+                    "source": "itunes_pending",
+                    "title": t,
+                    "artist": a,
+                    "duration": 0,
+                    "durationText": "",
+                    "cover": cov,
+                }]
+                pl_name = t
+                pl_cover = cov
+        except Exception:
+            pass
+
+    return {"found": bool(tracks), "title": pl_name, "cover": pl_cover, "tracks": tracks, "platform": "SoundCloud"}
 
 
 def import_youtube_playlist(url: str) -> dict:
@@ -1034,8 +1245,15 @@ def import_any_playlist(url: str = "", text: str = "", name: str = "") -> dict:
     low = url.lower()
     if "spotify.com" in low:
         res = import_spotify_playlist(url)
+    elif "soundcloud.com" in low or "on.soundcloud.com" in low:
+        res = import_soundcloud_url(url)
     elif "youtube.com" in low or "youtu.be" in low:
-        res = import_youtube_playlist(url)
+        if "list=" in low:
+            res = import_youtube_playlist(url)
+            if not res.get("found") and ("v=" in low or "youtu.be/" in low):
+                res = import_youtube_single(url)
+        else:
+            res = import_youtube_single(url)
     else:
         res = import_generic_url_playlist(url)
 
