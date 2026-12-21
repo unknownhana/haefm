@@ -2281,6 +2281,41 @@
       }
     });
 
+    // Shuffle All Playlists
+    document.getElementById("btn-shuffle-all-playlists")?.addEventListener("click", () => {
+      const isVi = (localStorage.getItem("haefm_lang") || "en") === "vi";
+      const seen = new Set();
+      const combined = [];
+      let plCount = 0;
+      playlists.forEach((pl) => {
+        if (pl.tracks && pl.tracks.length) plCount++;
+        (pl.tracks || []).forEach((t) => {
+          const key = t.videoId || `${(t.title || "").toLowerCase()}::${(t.artist || "").toLowerCase()}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            combined.push(t);
+          }
+        });
+      });
+      if (!combined.length) {
+        window.showToast?.(isVi ? "Chưa có bài hát nào trong các playlist!" : "No tracks in your playlists yet!");
+        return;
+      }
+      for (let i = combined.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [combined[i], combined[j]] = [combined[j], combined[i]];
+      }
+      myWaveActive = false;
+      shuffle = true;
+      document.getElementById("btn-shuffle")?.classList.add("active");
+      playTrack(combined[0], combined);
+      window.showToast?.(
+        isVi
+          ? `Đang phát trộn ${combined.length} bài từ ${plCount} playlist 🔀`
+          : `Shuffling ${combined.length} tracks from ${plCount} playlists 🔀`
+      );
+    });
+
     // Click Vinyl Disc in Flow Mode to Play/Pause
     document.getElementById("vinyl-stage")?.addEventListener("click", () => togglePlayPause());
 
